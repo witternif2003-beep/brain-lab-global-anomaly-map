@@ -230,17 +230,20 @@ export function decodeGtfsRtVehicles(bytes: Uint8Array): { headerTimestamp: numb
   return { headerTimestamp, vehicles };
 }
 
-export function transitMarkers(vehicles: GtfsVehicle[], agency: string): LiveMarker[] {
+/** `routeNames` maps a feed route_id to the agency's public route_short_name (from its GTFS routes.txt); unmapped ids stay as-is. */
+export function transitMarkers(vehicles: GtfsVehicle[], agency: string, routeNames: Record<string, string> = {}): LiveMarker[] {
   return vehicles
-    .map((v) =>
-      marker(v.lon, v.lat, v.timestamp ? new Date(v.timestamp * 1000).toISOString() : null, v.routeId ? `Route ${v.routeId}` : `${agency} vehicle`, {
+    .map((v) => {
+      const route = v.routeId ? (routeNames[v.routeId] ?? v.routeId) : v.routeId;
+      return marker(v.lon, v.lat, v.timestamp ? new Date(v.timestamp * 1000).toISOString() : null, route ? `Route ${route}` : `${agency} vehicle`, {
         agency,
-        route: v.routeId,
+        route,
+        routeId: v.routeId,
         vehicle: v.vehicleLabel,
         bearing: v.bearing === null ? null : Math.round(v.bearing),
         speedMph: v.speedMs === null ? null : round(v.speedMs * 2.236936, 1),
-      }),
-    )
+      });
+    })
     .filter(keep);
 }
 

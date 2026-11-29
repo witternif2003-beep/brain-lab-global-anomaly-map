@@ -1,3 +1,4 @@
+import martaRoutes from "../../../lib/ga-live-markers/marta-routes.json";
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -68,10 +69,14 @@ const iem = (network: string): Feed => ({
   url: `https://mesonet.agron.iastate.edu/api/1/currents.json?network=${network}`,
   load: json((j) => parseIemCurrents(j, network)),
 });
+/** MARTA route_id -> route_short_name, from MARTA's GTFS routes.txt (itsmarta.com/google_transit_feed/google_transit.zip, 2026-08-14 feed). */
+const ROUTE_NAMES: Record<string, Record<string, string>> = {
+  MARTA: Object.fromEntries(Object.entries(martaRoutes as unknown as Record<string, [string, number]>).map(([id, [name]]) => [id, name])),
+};
 const gtfsRt = (agency: string, url: string): Feed => ({
   id: `${agency} GTFS-RT`,
   url,
-  load: async (r) => transitMarkers(decodeGtfsRtVehicles(new Uint8Array(await r.arrayBuffer())).vehicles, agency),
+  load: async (r) => transitMarkers(decodeGtfsRtVehicles(new Uint8Array(await r.arrayBuffer())).vehicles, agency, ROUTE_NAMES[agency]),
 });
 
 const ADSB_GA = [

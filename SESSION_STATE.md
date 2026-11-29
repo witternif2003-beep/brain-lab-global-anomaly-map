@@ -128,11 +128,11 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
    Proof: commit f39a981 pushed to devin/1790587184-jurisdiction-cards (PR #4); vercel deploy --prod exit 0 (dpl_BXzinJHLFmgKepCnotj5UpQZZg3t); prod /godseye-telemetry, /api/health, /api/traffic-flow HTTP 200; prod EGL probe at GDOT-1181 z17.3: 651 deck+parapet slabs, 8 OSM bridges, 0 page errors, screenshot ~/gpuprobe/bridge-prod-real.png (no starfield through ground). Not verified: iPhone Safari; TomTom flow had not loaded in the probe window (osm fallback).
    Next: user iPhone check at GDOT-1181.
 
-0r. [~] IN PROGRESS (user 2026-11-29 17:24-17:26 "Show cars as cars bus as bus and trucks as trucks big rigs as big rigs" / "No labels on vehicles" / "Except for public transport").
-   Code: lib/vehicle-meshes.ts (car/bus/truck/semi meshes; 102 in width per 23 CFR 658.15, 53 ft trailer per 658.13; mix from FHWA VM-1 2022), lib/traffic-sim.ts (CarAgent.kind), lib/traffic-overlay.ts (per-kind mesh layers; sim TextLayer removed; MARTA bus meshes + route labels from z12), lib/transit/gtfs-rt.ts + lib/transit/marta-routes.json (86 routes from MARTA google_transit.zip routes.txt), app/api/ga-transit/route.ts, tests/vehicle-kinds.test.ts.
-   Proof: tsc 0; npm test 531/531; npm run build 0; local decode of live MARTA feed = 164 vehicles, 164 with route names.
-   NEXT: commit, push origin HEAD:devin/1790587184-jurisdiction-cards, `npx --yes vercel deploy --prod --yes`, curl /api/ga-transit, phone-size probe at Atlanta z15 (?traffic=on), mark DONE.
-   Limits: private vehicles are simulated (FHWA mix, not real); no exact real-time positions for private cars exist in any public feed used.
+0r. [x] DONE (user 2026-11-29 17:24-17:26 "Show cars as cars bus as bus and trucks as trucks big rigs as big rigs" / "No labels on vehicles" / "Except for public transport").
+   Code: lib/vehicle-meshes.ts (car/bus/truck/semi meshes; 102 in width per 23 CFR 658.15, 53 ft trailer per 658.13; mix from FHWA VM-1 2022 vehicle-miles), lib/traffic-sim.ts (CarAgent.kind), lib/traffic-overlay.ts (per-kind mesh layers; sim TextLayer removed; window.__gaVehicles counts), lib/ga-live-markers/parse.ts + marta-routes.json (existing statewide GTFS-RT transit layer keeps labels; MARTA route_id -> public route number from MARTA routes.txt), tests/vehicle-kinds.test.ts.
+   Dropped this session's duplicate /api/ga-transit + lib/transit decoder (commit 8498fd9): the existing ga-live-markers transit layer already draws 13 agencies' buses with labels.
+   Proof: tsc 0; npm test 530/530; npm run build 0; local probe: MARTA bus labelled "MARTA 42" (was route_id "MARTA 29136"); sim kinds in view car 229 / bus 3 / truck 11 / semi 54; no sim labels; no page errors.
+   Limits: private vehicles are simulated (FHWA mix, not real); no public feed used gives exact real-time positions of private cars.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with

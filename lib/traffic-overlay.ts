@@ -8,13 +8,6 @@ import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, 
 import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
-import { transitLabel, type TransitVehicle } from './transit/gtfs-rt';
-
-export const TRANSIT_API = '/api/ga-transit';
-const TRANSIT_POLL_MS = 30_000;
-/** Agency bus labels appear from this zoom; ordinary simulated vehicles never carry a label. */
-export const TRANSIT_LABEL_MIN_ZOOM = 12;
-type TransitAgent = TransitVehicle & { elevM: number };
 
 export const TRAFFIC_SIM_PARAM = 'traffic';
 const ROAD_SOURCE = 'ofm-buildings';
@@ -179,27 +172,10 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     return;
   }
   const cap = window.matchMedia('(pointer: coarse)').matches ? MAX_AGENTS_TOUCH : MAX_AGENTS_DESKTOP;
-  const [{ Popup: PopupCtor }, { MapLibreOverlay }, { SimpleMeshLayer }, { TextLayer }] = await Promise.all([import('maplibre-gl'), import('@deck.gl/maplibre'), import('@deck.gl/mesh-layers'), import('@deck.gl/layers')]);
+  const [{ Popup: PopupCtor }, { MapLibreOverlay }, { SimpleMeshLayer }] = await Promise.all([import('maplibre-gl'), import('@deck.gl/maplibre'), import('@deck.gl/mesh-layers')]);
   const meshes = Object.fromEntries(VEHICLE_KINDS.map((k) => [k, vehicleMeshes(k)])) as Record<(typeof VEHICLE_KINDS)[number], ReturnType<typeof vehicleMeshes>>;
   const lampMesh = carMesh(CAR_LAMP_BLOCKS);
   let byKind = new Map<string, CarAgent[]>();
-  let transit: TransitAgent[] = [];
-  let transitAt = 0;
-  const pollTransit = async () => {
-    try {
-      const r = await fetch(TRANSIT_API, { cache: 'no-store' });
-      const j = (await r.json()) as { vehicles?: TransitVehicle[]; error?: string; fetchedAt?: string; feedTimestamp?: string | null; sourceUrl?: string; sha256?: string; dropped?: number };
-      if (!r.ok || !j.vehicles) throw new Error(j.error ?? `HTTP ${r.status}`);
-      transit = j.vehicles.map((v) => ({ ...v, elevM: map.queryTerrainElevation([v.lon, v.lat]) ?? 0 }));
-      transitAt = frame;
-      reportGaFeed(map, { id: 'marta-transit', label: 'MARTA buses (live)', color: '#ffd200', count: transit.length, detail: `MARTA GTFS-realtime vehicle positions; labels show the route from MARTA routes.txt; ${j.dropped ?? 0} positions older than 15 min dropped; feed time ${j.feedTimestamp ?? 'unknown'}; bus shape is a typical 40 ft bus, not the actual vehicle model`, updatedAt: j.feedTimestamp ?? j.fetchedAt ?? null, sourceUrl: j.sourceUrl ?? 'https://www.itsmarta.com/app-developer-resources.aspx', sha256: j.sha256, staleAfterMin: 15 });
-    } catch (e) {
-      reportGaFeed(map, { id: 'marta-transit', label: 'MARTA buses (live)', color: '#ffd200', count: null, updatedAt: null, sourceUrl: 'https://www.itsmarta.com/app-developer-resources.aspx', error: (e as Error).message });
-    }
-  };
-  void pollTransit();
-  const transitTimer = setInterval(() => void pollTransit(), TRANSIT_POLL_MS);
-  map.once('remove', () => clearInterval(transitTimer));
   const touch = isTouchDevice();
   const webglAttrs = overlayContextAttributes(touch, window.location.search);
   const overlay = new MapLibreOverlay({ interleaved: false, layers: [], useDevicePixels: qualityTouch() ? cappedPixelRatio(window.devicePixelRatio || 1, true) : true, ...(webglAttrs ? { deviceProps: { webgl: webglAttrs } } : {}) });
@@ -355,6 +331,9 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
         selected.at = now;
       }
     }
+    if (frame % 30 === 0) {
+      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])) };
+    }
     const pos = (d: CarAgent): [number, number, number] => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M];
     const ori = (d: CarAgent): [number, number, number] => [0, -d.bearing, 0];
     const onClick = ({ object }: { object?: CarAgent }) => {
@@ -371,9 +350,6 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-detail`, data, visible: data.length > 0, mesh: meshes[k].detail, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: { ambient: 0.5, diffuse: 0.5, shininess: 96, specularColor: [200, 205, 215] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
           ];
         }),
-        new SimpleMeshLayer<TransitAgent>({ id: 'ga-transit-marta', data: transit, visible: transit.length > 0, mesh: meshes.bus.body, getPosition: (d) => [d.lon, d.lat, d.elevM + ROAD_CLEARANCE_M], getOrientation: (d) => [0, -(d.bearing ?? 0), 0], getColor: [245, 245, 240, 255], material: { ambient: 0.45, diffuse: 0.65, shininess: 64, specularColor: [150, 154, 160] }, updateTriggers: { getPosition: transitAt } }),
-        new SimpleMeshLayer<TransitAgent>({ id: 'ga-transit-marta-detail', data: transit, visible: transit.length > 0, mesh: meshes.bus.detail, getPosition: (d) => [d.lon, d.lat, d.elevM + ROAD_CLEARANCE_M], getOrientation: (d) => [0, -(d.bearing ?? 0), 0], getColor: [255, 255, 255, 255], updateTriggers: { getPosition: transitAt } }),
-        new TextLayer<TransitAgent>({ id: 'ga-transit-marta-labels', data: transit, visible: transit.length > 0 && map.getZoom() >= TRANSIT_LABEL_MIN_ZOOM, getPosition: (d) => [d.lon, d.lat, d.elevM + 4.5], getText: transitLabel, getSize: 12, getColor: [20, 20, 20, 255], getTextAnchor: 'middle', getAlignmentBaseline: 'bottom', fontFamily: 'ui-monospace, monospace', background: true, getBackgroundColor: [255, 210, 0, 230], updateTriggers: { getPosition: transitAt } }),
         new SimpleMeshLayer<CarAgent>({ id: 'ga-traffic-sim-car-lamps', data: byKind.get('car') ?? [], mesh: lampMesh, getPosition: pos, getOrientation: ori, getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : [120, 14, 14, 255]), material: false, updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame } }),
       ],
     });
