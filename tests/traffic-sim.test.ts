@@ -92,7 +92,7 @@ test('car telemetry: mph conversion, SIM label, 4-level status by mph', () => {
 
 test('car labels: none at zoom 15.5 or below; nearest 50 within 500 m above it', () => {
   const center: LngLat = [-84.388, 33.749];
-  const car = (i: number, dLat: number) => ({ id: `c${i}`, edgeIndex: 0, offsetDistance: 0, speed: 20, bearing: 0, elevM: 0, position: [center[0], center[1] + dLat] as LngLat });
+  const car = (i: number, dLat: number) => ({ id: `c${i}`, kind: 'car' as const, edgeIndex: 0, offsetDistance: 0, speed: 20, bearing: 0, elevM: 0, position: [center[0], center[1] + dLat] as LngLat });
   const cars = Array.from({ length: 80 }, (_, i) => car(i, i * 0.00005));
   assert.equal(labelCandidates(cars, center, 15.5).length, 0);
   const got = labelCandidates(cars, center, 15.6);

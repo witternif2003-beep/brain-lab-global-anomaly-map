@@ -1,3 +1,4 @@
+import { VM1_2022, vehicleKind, type VehicleKind } from './vehicle-meshes';
 /**
  * Agent-based traffic SIMULATION along motorway polylines (linear referencing). These are synthetic agents,
  * not observed vehicles: 30% of each line is a deterministic jam zone (200 cars/km at 15 km/h); the rest is
@@ -134,6 +135,8 @@ export interface CarAgent {
   bearing: number;
   position: LngLat;
   elevM: number;
+  /** Simulated vehicle type, drawn from FHWA VM-1 2022 vehicle-mile shares (lib/vehicle-meshes.ts). */
+  kind: VehicleKind;
 }
 
 export class TrafficSim {
@@ -160,7 +163,8 @@ export class TrafficSim {
         for (let i = 0; i < n && this.agents.length < maxAgents; i++) {
           const d = (start + ((i + 0.5) / n) * span) % e.length;
           const p = positionAt(e, d);
-          this.agents.push({ id: `car-${ei}-${this.agents.length}`, edgeIndex: ei, offsetDistance: d, speed: speedAt(e, d), ...p });
+          const id = `car-${ei}-${this.agents.length}`;
+          this.agents.push({ id, edgeIndex: ei, offsetDistance: d, speed: speedAt(e, d), kind: vehicleKind(id, e.flow ? VM1_2022.all : VM1_2022.interstate), ...p });
         }
       }
     });
