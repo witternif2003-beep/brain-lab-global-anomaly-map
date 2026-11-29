@@ -10,6 +10,7 @@ import { contextDrawingBufferBytes, drawingBufferBytes, LIDAR_BYTES_PER_POINT, v
 import { canvasBytes, vramMeterInstalled, vramSnapshot } from './vram-meter';
 
 const MB = 1024 * 1024;
+export const TERRAIN_SOURCE_ID = 'terrain-dem';
 const TICK_MS = 2_000;
 /** Spare tiles each map source keeps while the map slice is shedding (MapLibre's TileManager._maxTileCacheSize). */
 export const SHED_TILE_CACHE = 12;
@@ -29,7 +30,8 @@ type MapInternals = { _maxTileCacheSize?: number | null; style?: { tileManagers?
 function setTileCache(map: MapLibreMap, size: number | null): void {
   const m = map as unknown as MapInternals;
   if ('_maxTileCacheSize' in m) m._maxTileCacheSize = size;
-  for (const tm of Object.values(m.style?.tileManagers ?? {})) tm._maxTileCacheSize = size;
+  // The terrain DEM keeps its cache: a DEM tile missing under a drawn imagery tile is drawn at 0 m, a cliff of the full ground height.
+  for (const [id, tm] of Object.entries(m.style?.tileManagers ?? {})) if (id !== TERRAIN_SOURCE_ID) tm._maxTileCacheSize = size;
 }
 
 /** luma.gl's defaults for a deck.gl canvas (preserveDrawingBuffer: true; antialias unset, so the browser default true). */

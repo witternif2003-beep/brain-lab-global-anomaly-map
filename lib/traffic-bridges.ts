@@ -279,7 +279,7 @@ export interface DeckFeature {
 export const FLOW_STRIPE_WIDTH_M = 3;
 export const FLOW_STRIPE_THICKNESS_M = 0.05;
 /** Slabs are flat-topped, so each car-line segment is drawn as ≤ 5 m pieces: on a 6 % ramp the step between pieces stays ≤ 0.3 m. */
-export const SLAB_STEP_M = 5;
+export const SLAB_STEP_M = 2;
 
 /**
  * Left/right edge points per vertex, offset by `width / 2` along the mitred vertex normal, so consecutive slabs share
@@ -561,6 +561,20 @@ export function osmDeckPolygons(line: BridgedLine, width: number, color: string,
     groundAt,
     OSM_DECK_MIN_TOP_M,
     () => true,
+  );
+}
+
+/** Concrete parapet (barrier) height and width on each deck edge; a typical-barrier estimate, not surveyed per bridge. */
+export const PARAPET_HEIGHT_M = 0.81;
+export const PARAPET_WIDTH_M = 0.4;
+export const PARAPET_COLOR = '#b4b1a9';
+
+/** Parapet walls along both edges of an OSM deck from `osmDeckPolygons`, standing on the same profiled deck top. */
+export function parapetPolygons(line: BridgedLine, width: number, groundAt?: (c: LngLat) => number): DeckFeature[] {
+  if (line.coords.length < 2 || width <= 2 * PARAPET_WIDTH_M) return [];
+  const { left, right } = ribbonEdges(line.coords, width - PARAPET_WIDTH_M);
+  return [left, right].flatMap((coords) =>
+    slabs({ ...line, coords }, PARAPET_WIDTH_M, (top) => ({ height: top + PARAPET_HEIGHT_M, base: Math.max(0, top - DECK_THICKNESS_M), color: PARAPET_COLOR }), groundAt, OSM_DECK_MIN_TOP_M, () => true),
   );
 }
 

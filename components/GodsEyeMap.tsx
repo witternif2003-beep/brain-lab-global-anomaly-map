@@ -22,6 +22,8 @@ import { addViewshedLayers, clearViewshed, onceOnMapClick, runViewshedAt, type V
 import { exportMap32k, pickPngSink, EXPORT_32K_WIDTH } from '../lib/map/export-32k';
 import { freezeAircraftForExport } from '../lib/ga-live-markers/export-snapshot';
 import { addGaRoadOverlay } from '../lib/ga-roads-overlay';
+import { addRoadMarkings } from '../lib/road-markings';
+import { addGroundFallback } from '../lib/map/ground-fallback';
 import { addLabelInspector } from '../lib/map/label-inspector';
 import { watchNaipHealth } from '../lib/map/naip-health';
 import { addGaRetailParkingLayers } from '../lib/ga-retail-parking-layer';
@@ -1053,7 +1055,9 @@ export default function GodsEyeMap({
       map.addLayer(new GaWall3DLayer());
     }
     addGaLidarLayers(map);
+    addGroundFallback(map);
     addGaRoadOverlay(map);
+    addRoadMarkings(map);
     addLabelInspector(map);
     addGaH3Telemetry(map);
     addGaHydrometLayers(map);

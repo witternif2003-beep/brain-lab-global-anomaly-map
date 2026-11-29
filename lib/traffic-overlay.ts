@@ -4,9 +4,9 @@ import { cappedPixelRatio, isTouchDevice, overlayContextAttributes, qualityTouch
 import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_FLOW_EDGES, SLOW_MS, carLabel, carStatus, haversineM, labelCandidates, msToMph, TrafficSim, type CarAgent, type LineFlow, type LngLat } from './traffic-sim';
 import { FLOW_COLORS, FLOW_SOURCE_LAYER, TOMTOM_FLOW_DOCS_URL, flowBand } from './ga-traffic-flow/flow';
 import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_FLOW_SOURCE, enableSegmentReadout } from './ga-traffic-flow-layer';
-import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
-import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_LINE_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
-import { CAR_DIMS_M, carMesh } from './car-mesh';
+import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
+import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
+import { CAR_DETAIL_BLOCKS, CAR_DIMS_M, CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 
 export const TRAFFIC_SIM_PARAM = 'traffic';
 const ROAD_SOURCE = 'ofm-buildings';
@@ -75,7 +75,7 @@ function setBridgeDecks(map: MapLibreMap, decks: DeckFeature[]): void {
       type: 'fill-extrusion',
       source: BRIDGE_DECK_SOURCE,
       minzoom: 13,
-      paint: { 'fill-extrusion-color': ['coalesce', ['get', 'color'], '#4a4f57'] as never, 'fill-extrusion-base': ['get', 'base'] as never, 'fill-extrusion-height': ['get', 'height'] as never, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true },
+      paint: { 'fill-extrusion-color': ['coalesce', ['get', 'color'], '#4a4f57'] as never, 'fill-extrusion-base': ['get', 'base'] as never, 'fill-extrusion-height': ['get', 'height'] as never, 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': false },
     },
     map.getLayer('buildings-3d') ? 'buildings-3d' : undefined,
   );
@@ -173,6 +173,8 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
   const cap = window.matchMedia('(pointer: coarse)').matches ? MAX_AGENTS_TOUCH : MAX_AGENTS_DESKTOP;
   const [{ Popup: PopupCtor }, { MapLibreOverlay }, { SimpleMeshLayer }, { TextLayer }] = await Promise.all([import('maplibre-gl'), import('@deck.gl/maplibre'), import('@deck.gl/mesh-layers'), import('@deck.gl/layers')]);
   const mesh = carMesh();
+  const detailMesh = carMesh(CAR_DETAIL_BLOCKS);
+  const lampMesh = carMesh(CAR_LAMP_BLOCKS);
   const touch = isTouchDevice();
   const webglAttrs = overlayContextAttributes(touch, window.location.search);
   const overlay = new MapLibreOverlay({ interleaved: false, layers: [], useDevicePixels: qualityTouch() ? cappedPixelRatio(window.devicePixelRatio || 1, true) : true, ...(webglAttrs ? { deviceProps: { webgl: webglAttrs } } : {}) });
@@ -238,7 +240,10 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     const onFlow = ttAll.lines.length > 0;
     const profiles = osmBridgeProfiles(map, terrainAt);
     bridges = profiledBridgeIndex(profiles.map((p) => p.line));
-    osmDecks = profiles.flatMap((p) => osmDeckPolygons(p.line, ROAD_WIDTH_M[p.cls] ?? ROAD_WIDTH_M.minor, ROAD_LINE_COLOR[p.cls] ?? '#94a3b8', terrainAt));
+    osmDecks = profiles.flatMap((p) => {
+      const w = ROAD_WIDTH_M[p.cls] ?? ROAD_WIDTH_M.minor;
+      return [...osmDeckPolygons(p.line, w, ROAD_ASPHALT_COLOR[p.cls] ?? ROAD_ASPHALT_COLOR.minor, terrainAt), ...parapetPolygons(p.line, w, terrainAt)];
+    });
     let lifted: BridgedLine[];
     let tt = ttAll;
     if (onFlow) {
@@ -333,15 +338,35 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
           mesh,
           getPosition: (d) => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M],
           getOrientation: (d) => [0, -d.bearing, 0],
-          getColor: (d) => (d.speed < SLOW_MS ? [255, 0, 0, 255] : [0, 255, 255, 255]),
-          material: { ambient: 0.5, diffuse: 0.6, shininess: 32, specularColor: [60, 64, 70] },
-          updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame },
+          getColor: (d) => [...carPaint(d.id), 255],
+          material: { ambient: 0.45, diffuse: 0.65, shininess: 64, specularColor: [150, 154, 160] },
+          updateTriggers: { getPosition: frame, getOrientation: frame },
           pickable: true,
           onClick: ({ object }) => {
             if (!object) return false;
             openPopup(object);
             return true;
           },
+        }),
+        new SimpleMeshLayer<CarAgent>({
+          id: 'ga-traffic-sim-car-detail',
+          data: cars,
+          mesh: detailMesh,
+          getPosition: (d) => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M],
+          getOrientation: (d) => [0, -d.bearing, 0],
+          getColor: [255, 255, 255, 255],
+          material: { ambient: 0.5, diffuse: 0.5, shininess: 96, specularColor: [200, 205, 215] },
+          updateTriggers: { getPosition: frame, getOrientation: frame },
+        }),
+        new SimpleMeshLayer<CarAgent>({
+          id: 'ga-traffic-sim-car-lamps',
+          data: cars,
+          mesh: lampMesh,
+          getPosition: (d) => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M],
+          getOrientation: (d) => [0, -d.bearing, 0],
+          getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : [120, 14, 14, 255]),
+          material: false,
+          updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame },
         }),
         new TextLayer<CarAgent>({
           id: 'ga-traffic-sim-labels',

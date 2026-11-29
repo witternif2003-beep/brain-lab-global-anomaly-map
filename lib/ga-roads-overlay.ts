@@ -31,11 +31,17 @@ export const ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'terti
 export const BRIDGE_DECK_MIN_ZOOM = 13;
 export const ROAD_LINE_COLOR: Record<string, string> = { motorway: '#cbd5e1', trunk: '#cbd5e1', primary: '#7ff7f2', secondary: '#e2e8f0', tertiary: '#e2e8f0', minor: '#94a3b8', service: '#94a3b8' };
 
+/** Street-zoom (16+) pavement colours: weathered asphalt, darker on high-volume classes (styling estimate, not measured). */
+export const ROAD_ASPHALT_COLOR: Record<string, string> = { motorway: '#3b3e43', trunk: '#3b3e43', primary: '#414449', secondary: '#45484d', tertiary: '#494c51', minor: '#4d5055', service: '#55585c' };
+export const ASPHALT_FROM_ZOOM = 15;
+export const ASPHALT_FULL_ZOOM = 16;
+const classMatch = (colors: Record<string, string>, fallback: string) => ['match', ['get', 'class'], ...Object.entries(colors).flat(), fallback];
+
 export function addGaRoadOverlay(map: MapLibreMap): void {
   if (!map.getSource(SOURCE)) return;
   const filter = ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'class'], ['literal', ROAD_CLASSES]], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']]] as never;
   if (!map.getLayer('ga-roads-casing')) {
-    map.addLayer({ id: 'ga-roads-casing', type: 'line', source: SOURCE, 'source-layer': 'transportation', minzoom: 8, filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b0e14', 'line-opacity': 0.55, 'line-width': width(1.6) } });
+    map.addLayer({ id: 'ga-roads-casing', type: 'line', source: SOURCE, 'source-layer': 'transportation', minzoom: 8, filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], ASPHALT_FROM_ZOOM, '#0b0e14', ASPHALT_FULL_ZOOM, '#8d8f8c'] as never, 'line-opacity': ['interpolate', ['linear'], ['zoom'], ASPHALT_FROM_ZOOM, 0.55, ASPHALT_FULL_ZOOM, 0.9] as never, 'line-width': width(1.6) } });
   }
   if (!map.getLayer('ga-roads-line')) {
     map.addLayer({
@@ -47,8 +53,8 @@ export function addGaRoadOverlay(map: MapLibreMap): void {
       filter,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': ['match', ['get', 'class'], ...Object.entries(ROAD_LINE_COLOR).flat(), '#94a3b8'] as never,
-        'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 0.75, 18, 0.85] as never,
+        'line-color': ['interpolate', ['linear'], ['zoom'], ASPHALT_FROM_ZOOM, classMatch(ROAD_LINE_COLOR, '#94a3b8'), ASPHALT_FULL_ZOOM, classMatch(ROAD_ASPHALT_COLOR, '#4d5055')] as never,
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.55, 14, 0.75, ASPHALT_FULL_ZOOM, 0.95] as never,
         'line-width': width(1),
       },
     });
@@ -57,5 +63,6 @@ export function addGaRoadOverlay(map: MapLibreMap): void {
 
 /** Re-stacks the road overlay above layers added later (e.g. LiDAR re-added after a WebGL context restore). */
 export function raiseGaRoadOverlay(map: MapLibreMap): void {
-  for (const id of [...GA_ROAD_LAYERS, 'ga-traffic-flow-line', 'ga-traffic-flow-ground-line']) if (map.getLayer(id)) map.moveLayer(id);
+  const marks = map.getLayersOrder().filter((id) => id.startsWith('ga-road-mark-'));
+  for (const id of [...GA_ROAD_LAYERS, ...marks, 'ga-traffic-flow-line', 'ga-traffic-flow-ground-line']) if (map.getLayer(id)) map.moveLayer(id);
 }
