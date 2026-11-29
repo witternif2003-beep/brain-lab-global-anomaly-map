@@ -136,7 +136,9 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
 
 - [ ] 0s. User 2026-11-29: "max ceiling traffic ... vehicles navigate each other never touching ... headlights on at night"; "faster vehicles overtake slow vehicles at highway speeds from source"; "real transparent liquid rain drops".
   Done: lib/traffic-sim.ts (3 lanes, IDM following, MOBIL lane changes, MIN_GAP_M 0.5 m hard floor, 70 mph GA Interstate limit per IIHS, touch cap 6,000 / 2,000 after GPU latch); lib/vehicle-lights.ts (head/tail lamps + low-beam pool when sun < -0.833°); lib/traffic-bridges.ts PARAPET_PROUD_M 0.05 (parapet/deck coplanar z-fighting); drops clear water (drop-colors.ts WATER_RGBA alpha 80, glassy specular in ga-deck-overlay.ts). tests/traffic-idm.test.ts added. tsc 0, npm test 535/535.
-  Next: build, commit, push, deploy, verify /api/health + /godseye-telemetry; user iPhone check at night. Unverified: GA headlight statute text (O.C.G.A. 40-8-20 sites 403), iPhone performance at 6,000 vehicles.
+  Proof: npm run build exit 0; commit 2214285 pushed to devin/1790587184-jurisdiction-cards; vercel deploy --prod exit 0; live /godseye-telemetry, /api/health, /api/traffic-flow, /api/ga-precip HTTP 200.
+  FAILED TWICE (stopped per quota rule): live phone-sized Chromium probe at downtown Atlanta z15/z16 -> window.__gaVehicles undefined after 45 s, 0 page errors, screenshot timed out (90 s) under SwiftShader. Traffic + night lamps NOT visually confirmed on live site.
+  Next: 1) user iPhone check at night on I-75/I-85; 2) if no vehicles at close zoom, debug traffic-overlay rebuild at z>=15 (known open issue from 0r). Unverified: GA headlight statute text (O.C.G.A. 40-8-20 sites 403), iPhone performance at 6,000 vehicles.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
