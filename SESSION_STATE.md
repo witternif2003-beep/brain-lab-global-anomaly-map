@@ -134,6 +134,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
    Proof: tsc 0; npm test 530/530; npm run build 0; local probe: MARTA bus labelled "MARTA 42" (was route_id "MARTA 29136"); sim kinds in view car 229 / bus 3 / truck 11 / semi 54; no sim labels; no page errors.
    Limits: private vehicles are simulated (FHWA mix, not real); no public feed used gives exact real-time positions of private cars.
 
+- [ ] 0s. User 2026-11-29: "max ceiling traffic ... vehicles navigate each other never touching ... headlights on at night"; "faster vehicles overtake slow vehicles at highway speeds from source"; "real transparent liquid rain drops".
+  Done: lib/traffic-sim.ts (3 lanes, IDM following, MOBIL lane changes, MIN_GAP_M 0.5 m hard floor, 70 mph GA Interstate limit per IIHS, touch cap 6,000 / 2,000 after GPU latch); lib/vehicle-lights.ts (head/tail lamps + low-beam pool when sun < -0.833°); lib/traffic-bridges.ts PARAPET_PROUD_M 0.05 (parapet/deck coplanar z-fighting); drops clear water (drop-colors.ts WATER_RGBA alpha 80, glassy specular in ga-deck-overlay.ts). tests/traffic-idm.test.ts added. tsc 0, npm test 535/535.
+  Next: build, commit, push, deploy, verify /api/health + /godseye-telemetry; user iPhone check at night. Unverified: GA headlight statute text (O.C.G.A. 40-8-20 sites 403), iPhone performance at 6,000 vehicles.
+
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
 `git push origin HEAD:devin/1790587184-jurisdiction-cards` (plain `git push origin HEAD` misses the PR). Commits e3580be..2c5b844 reached the PR branch only on 2026-11-24.

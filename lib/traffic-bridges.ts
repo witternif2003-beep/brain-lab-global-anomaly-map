@@ -568,11 +568,13 @@ export function osmDeckPolygons(line: BridgedLine, width: number, color: string,
 export const PARAPET_HEIGHT_M = 0.81;
 export const PARAPET_WIDTH_M = 0.4;
 export const PARAPET_COLOR = '#b4b1a9';
+export const PARAPET_PROUD_M = 0.05;
 
 /** Parapet walls along both edges of an OSM deck from `osmDeckPolygons`, standing on the same profiled deck top. */
 export function parapetPolygons(line: BridgedLine, width: number, groundAt?: (c: LngLat) => number): DeckFeature[] {
   if (line.coords.length < 2 || width <= 2 * PARAPET_WIDTH_M) return [];
-  const { left, right } = ribbonEdges(line.coords, width - PARAPET_WIDTH_M);
+  // Outer face 5 cm beyond the deck edge: coplanar side faces z-fought into grey/white speckle on phones.
+  const { left, right } = ribbonEdges(line.coords, width - PARAPET_WIDTH_M + 2 * PARAPET_PROUD_M);
   return [left, right].flatMap((coords) =>
     slabs({ ...line, coords }, PARAPET_WIDTH_M, (top) => ({ height: top + PARAPET_HEIGHT_M, base: Math.max(0, top - DECK_THICKNESS_M), color: PARAPET_COLOR }), groundAt, OSM_DECK_MIN_TOP_M, () => true),
   );

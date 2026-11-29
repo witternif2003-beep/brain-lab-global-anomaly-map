@@ -1,26 +1,32 @@
-import { VM1_2022, vehicleKind, type VehicleKind } from './vehicle-meshes';
+import { VEHICLE_DIMS_M, VM1_2022, vehicleKind, type VehicleKind } from './vehicle-meshes';
 /**
  * Agent-based traffic SIMULATION along motorway polylines (linear referencing). These are synthetic agents,
- * not observed vehicles: 30% of each line is a deterministic jam zone (200 cars/km at 15 km/h); the rest is
- * free flow (35 cars/km at 100 km/h). When a line carries a TomTom `traffic_level` (current / free-flow speed),
- * the whole line instead runs at NOMINAL_FREE_FLOW_MS × level with density interpolated by jamFactor.
+ * not observed vehicles: 30% of each line is a deterministic jam zone (200 vehicles/km at 15 km/h); the rest is
+ * free flow (35/km at the 70 mph Interstate limit). When a line carries a TomTom `traffic_level` (current / free-flow
+ * speed), the whole line instead runs at NOMINAL_FREE_FLOW_MS × level with density interpolated by jamFactor.
+ * Each line has SIM_LANES lanes. Vehicles follow the one ahead with the Intelligent Driver Model (Treiber, Hennecke &
+ * Helbing 2000, arxiv.org/abs/cond-mat/0002177) and change lanes to pass with MOBIL (Kesting, Treiber & Helbing 2007,
+ * mtreiber.de/publications/MOBIL_TRB.pdf), so faster vehicles overtake slower ones and never overlap.
  */
 export type LngLat = [number, number];
 
 /** 7× the original 5/km free-flow density. */
 export const FREE_DENSITY_PER_KM = 35;
-/** Bumper-to-bumper for the 4 m SIM car: 5 m pitch (4 m car + 1 m gap). Any denser and cars overlap on the line. */
+/** Jam density per line (all lanes); vehicles that would not fit with their length + IDM_S0_M gap are not spawned. */
 export const JAM_DENSITY_PER_KM = 200;
-export const FREE_SPEED_MS = 100 / 3.6;
+/** Georgia's posted limit on rural and urban Interstates, 70 mph (IIHS speed-limit table, iihs.org, read 2026-11-29). */
+export const FREE_SPEED_MS = 70 * 0.44704;
 export const JAM_SPEED_MS = 15 / 3.6;
 export const JAM_FRACTION = 0.3;
 export const MAX_AGENTS_DESKTOP = 15_000;
-export const MAX_AGENTS_TOUCH = 2_000;
+/** Phones at full quality; SAFE applies once the GPU-memory latch engages (lib/map/touch-gpu-budget.ts). */
+export const MAX_AGENTS_TOUCH = 6_000;
+export const MAX_AGENTS_TOUCH_SAFE = 2_000;
 export const MIN_EDGE_M = 200;
 /** TomTom flow lines are tile-clipped and short; keep anything from 10 m and at most the 2,000 longest. */
 export const MIN_FLOW_EDGE_M = 10;
 export const MAX_FLOW_EDGES = 2000;
-/** TomTom relative flow tiles give only the speed ratio, not km/h, so free-flow speed is a nominal 100 km/h. */
+/** TomTom relative flow tiles give only the speed ratio, not km/h, so free-flow speed is the nominal 70 mph limit. */
 export const NOMINAL_FREE_FLOW_MS = FREE_SPEED_MS;
 export const CRAWL_SPEED_MS = 5 / 3.6;
 
@@ -127,6 +133,27 @@ export function positionAt(e: SimEdge, d: number): { position: LngLat; elevM: nu
   };
 }
 
+/** Lanes per simulated line and lane width: the motorway one-way estimate in lib/road-markings.ts LANES (OSM tiles carry no lane count). */
+export const SIM_LANES = 3;
+export const LANE_WIDTH_M = 12 * 0.3048;
+/** Lateral speed while changing lanes: one 12 ft lane in ~4 s (an estimate, not measured). */
+export const LANE_CHANGE_MS = 0.9;
+/** IDM parameters by kind. T, s0 and b follow traffic-simulation.de/info/info_IDM.html (car / truck columns); a is inside its stated
+ * realistic 0.8–2.5 m/s² range. v0 = road speed × the driver's factor (heavy vehicles a little slower; spread is an estimate). */
+export const IDM: Record<VehicleKind, { a: number; b: number; T: number; v0Lo: number; v0Hi: number }> = {
+  car: { a: 1.2, b: 3.0, T: 1.5, v0Lo: 0.9, v0Hi: 1.12 },
+  bus: { a: 0.8, b: 2.0, T: 1.7, v0Lo: 0.88, v0Hi: 1.0 },
+  truck: { a: 0.8, b: 2.0, T: 1.7, v0Lo: 0.88, v0Hi: 1.0 },
+  semi: { a: 0.6, b: 2.0, T: 1.7, v0Lo: 0.85, v0Hi: 0.98 },
+};
+export const IDM_S0_M = 2;
+/** MOBIL: politeness p in the 0–0.5 "realistic" band, b_safe 4 m/s², threshold 0.2 m/s² (traffic-simulation.de/info/info_MOBIL.html);
+ * a small keep-right bias (an estimate) so vehicles return right after passing. */
+export const MOBIL = { p: 0.2, bSafe: 4, aThr: 0.2, keepRight: 0.1 };
+/** Hard floor on bumper-to-bumper gap: the sim never lets two vehicles in a lane come closer than this. */
+export const MIN_GAP_M = 0.5;
+const SUBSTEP_S = 0.1;
+
 export interface CarAgent {
   id: string;
   edgeIndex: number;
@@ -137,11 +164,45 @@ export interface CarAgent {
   elevM: number;
   /** Simulated vehicle type, drawn from FHWA VM-1 2022 vehicle-mile shares (lib/vehicle-meshes.ts). */
   kind: VehicleKind;
+  /** Lane index, 0 = rightmost; `fromLane` differs while the vehicle is still crossing over. */
+  lane?: number;
+  fromLane?: number;
+  /** Lateral offset from the line, metres, positive to the right of travel. */
+  lat?: number;
+  /** Driver's desired-speed factor (× road speed). */
+  v0f?: number;
+  /** Seconds until the next lane-change check. */
+  lcWait?: number;
+  /** IDM acceleration from the last step, m/s². */
+  acc?: number;
+}
+
+export const vehicleLength = (a: Pick<CarAgent, 'kind'>): number => VEHICLE_DIMS_M[a.kind].length;
+export const laneLat = (lane: number, lanes = SIM_LANES): number => ((lanes - 1) / 2 - lane) * LANE_WIDTH_M;
+
+/** IDM acceleration of `me` behind a leader at bumper gap `gap` m moving at `vLead` (Infinity gap = open road). */
+export function idmAccel(kind: VehicleKind, v: number, v0: number, gap: number, vLead: number): number {
+  const p = IDM[kind];
+  const free = v0 < 0.1 ? (v > 0 ? -p.b : 0) : p.a * (1 - (v / v0) ** 4);
+  if (!Number.isFinite(gap)) return free;
+  const sStar = IDM_S0_M + Math.max(0, v * p.T + (v * (v - vLead)) / (2 * Math.sqrt(p.a * p.b)));
+  return free - p.a * (sStar / Math.max(gap, 0.1)) ** 2;
+}
+
+/** Forward distance from `from` to `to` along a ring of length `len`, in [0, len). */
+const ahead = (from: number, to: number, len: number) => (((to - from) % len) + len) % len;
+
+function shift(p: LngLat, bearing: number, rightM: number): LngLat {
+  if (!rightM) return p;
+  const b = rad(bearing);
+  const east = rightM * Math.cos(b), north = -rightM * Math.sin(b);
+  return [p[0] + (east / (R_EARTH * Math.cos(rad(p[1])))) * (180 / Math.PI), p[1] + (north / R_EARTH) * (180 / Math.PI)];
 }
 
 export class TrafficSim {
   readonly edges: SimEdge[];
   readonly agents: CarAgent[] = [];
+  private byEdge: CarAgent[][] = [];
 
   constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: LineFlow[]) {
     this.edges = lines
@@ -159,14 +220,39 @@ export class TrafficSim {
         [carCount(counts[ei].jam * k, ei * 2), e.jamStart, JAM_FRACTION * e.length],
         [carCount(counts[ei].free * k, ei * 2 + 1), e.jamStart + JAM_FRACTION * e.length, (1 - JAM_FRACTION) * e.length],
       ];
+      const lanes: { id: string; kind: VehicleKind; d: number }[][] = Array.from({ length: SIM_LANES }, () => []);
+      let seq = 0;
       for (const [n, start, span] of zones) {
-        for (let i = 0; i < n && this.agents.length < maxAgents; i++) {
-          const d = (start + ((i + 0.5) / n) * span) % e.length;
-          const p = positionAt(e, d);
-          const id = `car-${ei}-${this.agents.length}`;
-          this.agents.push({ id, edgeIndex: ei, offsetDistance: d, speed: speedAt(e, d), kind: vehicleKind(id, e.flow ? VM1_2022.all : VM1_2022.interstate), ...p });
+        for (let i = 0; i < n; i++) {
+          const id = `car-${ei}-${seq++}`;
+          lanes[i % SIM_LANES].push({ id, kind: vehicleKind(id, e.flow ? VM1_2022.all : VM1_2022.interstate), d: (start + ((i + 0.5) / n) * span) % e.length });
         }
       }
+      const mine: CarAgent[] = [];
+      lanes.forEach((list, lane) => {
+        list.sort((x, y) => x.d - y.d);
+        const kept: typeof list = [];
+        for (const c of list) {
+          const prev = kept[kept.length - 1];
+          const first = kept[0];
+          const len = VEHICLE_DIMS_M[c.kind].length;
+          if (prev && c.d - prev.d < (len + VEHICLE_DIMS_M[prev.kind].length) / 2 + IDM_S0_M) continue;
+          if (first && first !== prev && e.length - c.d + first.d < (len + VEHICLE_DIMS_M[first.kind].length) / 2 + IDM_S0_M) continue;
+          if (!prev && len + IDM_S0_M > e.length) continue;
+          kept.push(c);
+        }
+        for (const c of kept) {
+          if (this.agents.length >= maxAgents) return;
+          const p = positionAt(e, c.d);
+          const lat = laneLat(lane);
+          const idm = IDM[c.kind];
+          const v0f = idm.v0Lo + (idm.v0Hi - idm.v0Lo) * unitHash(seq * 7919 + c.d * 1000 + lane);
+          const a: CarAgent = { id: c.id, edgeIndex: ei, offsetDistance: c.d, speed: speedAt(e, c.d) * v0f, kind: c.kind, lane, fromLane: lane, lat, v0f, lcWait: unitHash(c.d * 31 + ei) * 2, acc: 0, ...p, position: shift(p.position, p.bearing, lat) };
+          this.agents.push(a);
+          mine.push(a);
+        }
+      });
+      this.byEdge[ei] = mine;
     });
   }
 
@@ -183,19 +269,144 @@ export class TrafficSim {
     return changed;
   }
 
-  /** Advance every agent by `deltaMs`; agents wrap to the start of their line and take the speed of their line (TomTom) or zone (synthetic). */
+  /** Vehicles occupying each lane, sorted by distance; a vehicle crossing over counts in both lanes. */
+  private laneLists(ei: number): CarAgent[][] {
+    const lists: CarAgent[][] = Array.from({ length: SIM_LANES }, () => []);
+    for (const a of this.byEdge[ei] ?? []) {
+      lists[a.lane ?? 0].push(a);
+      if (a.fromLane !== undefined && a.fromLane !== a.lane) lists[a.fromLane].push(a);
+    }
+    for (const l of lists) l.sort((x, y) => x.offsetDistance - y.offsetDistance);
+    return lists;
+  }
+
+  /** Leader of `a` in `list` (sorted): nearest other vehicle ahead on the ring; null when alone. */
+  private static leaderIn(list: CarAgent[], a: CarAgent, len: number): { car: CarAgent; gap: number } | null {
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].offsetDistance <= a.offsetDistance) lo = m + 1; else hi = m; }
+    for (let k = 0; k < list.length; k++) {
+      const c = list[(lo + k) % list.length];
+      if (c === a) continue;
+      const d = ahead(a.offsetDistance, c.offsetDistance, len) || len;
+      return { car: c, gap: d - (vehicleLength(a) + vehicleLength(c)) / 2 };
+    }
+    return null;
+  }
+
+  /** Follower of `a` in `list` (sorted): nearest other vehicle behind on the ring; null when alone. */
+  private static followerIn(list: CarAgent[], a: CarAgent, len: number): { car: CarAgent; gap: number } | null {
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].offsetDistance < a.offsetDistance) lo = m + 1; else hi = m; }
+    for (let k = 1; k <= list.length; k++) {
+      const c = list[(lo - k + list.length * 2) % list.length];
+      if (c === a) continue;
+      const d = ahead(c.offsetDistance, a.offsetDistance, len) || len;
+      return { car: c, gap: d - (vehicleLength(a) + vehicleLength(c)) / 2 };
+    }
+    return null;
+  }
+
+  private v0(a: CarAgent): number {
+    const e = this.edges[a.edgeIndex];
+    return speedAt(e, a.offsetDistance) * (a.v0f ?? 1);
+  }
+
+  private accBehind(me: CarAgent, lead: { car: CarAgent; gap: number } | null): number {
+    return idmAccel(me.kind, me.speed, this.v0(me), lead ? lead.gap : Infinity, lead ? lead.car.speed : 0);
+  }
+
+  private step(h: number): void {
+    this.edges.forEach((e, ei) => {
+      const mine = this.byEdge[ei];
+      if (!mine?.length) return;
+      const len = e.length;
+      let lists = this.laneLists(ei);
+      for (const a of mine) {
+        const lane = a.lane ?? 0;
+        const leadOwn = TrafficSim.leaderIn(lists[lane], a, len);
+        let acc = this.accBehind(a, leadOwn);
+        if (a.fromLane !== undefined && a.fromLane !== lane) acc = Math.min(acc, this.accBehind(a, TrafficSim.leaderIn(lists[a.fromLane], a, len)));
+        a.lcWait = (a.lcWait ?? 0) - h;
+        if (a.lcWait <= 0 && a.fromLane === lane && SIM_LANES > 1) {
+          a.lcWait = 1;
+          const follOwn = TrafficSim.followerIn(lists[lane], a, len);
+          const follNowAcc = follOwn ? this.accBehind(follOwn.car, { car: a, gap: follOwn.gap }) : 0;
+          const follAfterAcc = follOwn ? this.accBehind(follOwn.car, leadOwn && leadOwn.car !== follOwn.car ? { car: leadOwn.car, gap: follOwn.gap + vehicleLength(a) + leadOwn.gap } : null) : 0;
+          let best = -1, bestGain = 0;
+          for (const t of [lane + 1, lane - 1]) {
+            if (t < 0 || t >= SIM_LANES) continue;
+            const L = TrafficSim.leaderIn(lists[t], a, len);
+            const F = TrafficSim.followerIn(lists[t], a, len);
+            if ((L && L.gap < IDM_S0_M) || (F && F.gap < IDM_S0_M)) continue;
+            const fNew = F ? this.accBehind(F.car, { car: a, gap: F.gap }) : 0;
+            if (fNew < -MOBIL.bSafe) continue;
+            const fOld = F ? this.accBehind(F.car, L && L.car !== F.car ? { car: L.car, gap: F.gap + vehicleLength(a) + L.gap } : null) : 0;
+            const meNew = this.accBehind(a, L);
+            const bias = t > lane ? MOBIL.keepRight : -MOBIL.keepRight;
+            const gain = meNew - acc + MOBIL.p * (fNew - fOld + follAfterAcc - follNowAcc) - MOBIL.aThr - bias;
+            if (gain > bestGain) { bestGain = gain; best = t; }
+          }
+          if (best >= 0) {
+            a.fromLane = lane;
+            a.lane = best;
+            a.lcWait = 4;
+            lists = this.laneLists(ei);
+            acc = Math.min(acc, this.accBehind(a, TrafficSim.leaderIn(lists[best], a, len)));
+          }
+        }
+        a.acc = acc;
+      }
+      for (const a of mine) {
+        const v1 = Math.max(0, a.speed + (a.acc ?? 0) * h);
+        let d = a.offsetDistance + ((a.speed + v1) / 2) * h;
+        if (d >= len) d %= len;
+        a.offsetDistance = d;
+        a.speed = v1;
+        const target = laneLat(a.lane ?? 0);
+        const lat = a.lat ?? target;
+        const dl = target - lat;
+        a.lat = Math.abs(dl) <= LANE_CHANGE_MS * h ? target : lat + Math.sign(dl) * LANE_CHANGE_MS * h;
+        if (a.lat === target) a.fromLane = a.lane;
+      }
+      // Hard guarantee: no bumper closer than MIN_GAP_M to the vehicle ahead in any lane it occupies.
+      lists = this.laneLists(ei);
+      for (const list of lists) {
+        const n = list.length;
+        if (n < 2) continue;
+        let top = 0, topGap = -Infinity;
+        for (let i = 0; i < n; i++) {
+          const g = ahead(list[i].offsetDistance, list[(i + 1) % n].offsetDistance, len);
+          if (g > topGap) { topGap = g; top = i; }
+        }
+        for (let k = 1; k < n; k++) {
+          const lead = list[(top - k + 1 + n) % n];
+          const f = list[(top - k + n) % n];
+          const need = (vehicleLength(f) + vehicleLength(lead)) / 2 + MIN_GAP_M;
+          if (ahead(f.offsetDistance, lead.offsetDistance, len) < need) {
+            f.offsetDistance = (((lead.offsetDistance - need) % len) + len) % len;
+            f.speed = Math.min(f.speed, lead.speed);
+          }
+        }
+      }
+    });
+  }
+
+  /** Advance every agent by `deltaMs` in ≤ 0.1 s IDM/MOBIL steps; agents wrap to the start of their line. */
   tick(deltaMs: number): CarAgent[] {
-    const dt = Math.max(0, deltaMs) / 1000;
+    let left = Math.max(0, deltaMs) / 1000;
+    while (left > 1e-9) {
+      const h = Math.min(SUBSTEP_S, left);
+      this.step(h);
+      left -= h;
+    }
     for (const a of this.agents) {
       const e = this.edges[a.edgeIndex];
-      let d = a.offsetDistance + a.speed * dt;
-      if (d > e.length) d %= e.length;
-      a.offsetDistance = d;
-      a.speed = speedAt(e, d);
-      const p = positionAt(e, d);
-      a.position = p.position;
+      const p = positionAt(e, a.offsetDistance);
+      const lat = a.lat ?? 0;
+      const latV = lat === laneLat(a.lane ?? 0) ? 0 : Math.sign(laneLat(a.lane ?? 0) - lat) * LANE_CHANGE_MS;
+      a.bearing = p.bearing + (a.speed > 1 ? (Math.atan2(latV, a.speed) * 180) / Math.PI : 0);
+      a.position = shift(p.position, p.bearing, lat);
       a.elevM = p.elevM;
-      a.bearing = p.bearing;
     }
     return this.agents;
   }

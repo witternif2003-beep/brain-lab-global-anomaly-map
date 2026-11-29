@@ -1,13 +1,14 @@
 import type { Map as MapLibreMap, Popup } from 'maplibre-gl';
 import { reportGaFeed } from './ga-live-status';
 import { cappedPixelRatio, isTouchDevice, overlayContextAttributes, qualityTouch } from './map/touch-gpu-budget';
-import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_FLOW_EDGES, SLOW_MS, carStatus, haversineM, msToMph, TrafficSim, type CarAgent, type LineFlow, type LngLat } from './traffic-sim';
+import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_AGENTS_TOUCH_SAFE, MAX_FLOW_EDGES, SLOW_MS, carStatus, haversineM, msToMph, SIM_LANES, TrafficSim, type CarAgent, type LineFlow, type LngLat } from './traffic-sim';
 import { FLOW_COLORS, FLOW_SOURCE_LAYER, TOMTOM_FLOW_DOCS_URL, flowBand } from './ga-traffic-flow/flow';
 import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_FLOW_SOURCE, enableSegmentReadout } from './ga-traffic-flow-layer';
 import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
 import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
+import { beamMesh, isNight, nightLampMesh } from './vehicle-lights';
 
 export const TRAFFIC_SIM_PARAM = 'traffic';
 const ROAD_SOURCE = 'ofm-buildings';
@@ -171,10 +172,13 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     bound.delete(map);
     return;
   }
-  const cap = window.matchMedia('(pointer: coarse)').matches ? MAX_AGENTS_TOUCH : MAX_AGENTS_DESKTOP;
+  const capNow = () => (window.matchMedia('(pointer: coarse)').matches ? (qualityTouch() ? MAX_AGENTS_TOUCH_SAFE : MAX_AGENTS_TOUCH) : MAX_AGENTS_DESKTOP);
+  let cap = capNow();
   const [{ Popup: PopupCtor }, { MapLibreOverlay }, { SimpleMeshLayer }] = await Promise.all([import('maplibre-gl'), import('@deck.gl/maplibre'), import('@deck.gl/mesh-layers')]);
   const meshes = Object.fromEntries(VEHICLE_KINDS.map((k) => [k, vehicleMeshes(k)])) as Record<(typeof VEHICLE_KINDS)[number], ReturnType<typeof vehicleMeshes>>;
   const lampMesh = carMesh(CAR_LAMP_BLOCKS);
+  const lights = Object.fromEntries(VEHICLE_KINDS.map((k) => [k, { lamps: nightLampMesh(k), beam: beamMesh(k) }])) as Record<(typeof VEHICLE_KINDS)[number], { lamps: ReturnType<typeof nightLampMesh>; beam: ReturnType<typeof beamMesh> }>;
+  let night = false;
   let byKind = new Map<string, CarAgent[]>();
   const touch = isTouchDevice();
   const webglAttrs = overlayContextAttributes(touch, window.location.search);
@@ -276,6 +280,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     };
     (window as unknown as { __gaBridges?: typeof bridgeDiag }).__gaBridges = bridgeDiag;
     console.info('[ga-bridges]', JSON.stringify(bridgeDiag));
+    cap = capNow();
     sim = new TrafficSim(lines, cap, elev, onFlow ? tt.flows : undefined);
     byKind = new Map(VEHICLE_KINDS.map((k) => [k, sim.agents.filter((a) => a.kind === k)]));
     simKeys = onFlow ? tt.keys : [];
@@ -288,8 +293,8 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       count: sim.agents.length,
       detail:
         (onFlow
-          ? `${sim.edges.length} TomTom flow lines in view · speed = 100 km/h nominal × TomTom speed ratio, 35–200/km by jamFactor · cap ${cap}`
-          : `${sim.edges.length} motorway lines in view · 30% of each line jammed (200/km, 15 km/h), rest 35/km at 100 km/h · cap ${cap}`) +
+          ? `${sim.edges.length} TomTom flow lines in view · road speed = 70 mph (GA Interstate limit) × TomTom speed ratio, 35–200/km by jamFactor · ${SIM_LANES} lanes, IDM following + MOBIL passing · cap ${cap}`
+          : `${sim.edges.length} motorway lines in view · 30% of each line jammed (200/km, 15 km/h), rest 35/km at 70 mph · ${SIM_LANES} lanes, IDM following + MOBIL passing · cap ${cap}`) +
         ` · ${onBridge.length} lines on ${profiles.length} OSM road-bridge decks (deck height estimated: chord between abutments, ≤ layer × ${BRIDGE_LAYER_M} m over the lowest ground)`,
       updatedAt: new Date().toISOString(),
       sourceUrl: onFlow ? TOMTOM_FLOW_DOCS_URL : 'https://openfreemap.org/',
@@ -331,8 +336,12 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
         selected.at = now;
       }
     }
+    if (frame % 600 === 1) {
+      const c = map.getCenter();
+      night = isNight(new Date(), c.lng, c.lat);
+    }
     if (frame % 30 === 0) {
-      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])) };
+      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])), night, cap, laneChanging: sim.agents.filter((a) => a.fromLane !== a.lane).length };
     }
     const pos = (d: CarAgent): [number, number, number] => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M];
     const ori = (d: CarAgent): [number, number, number] => [0, -d.bearing, 0];
@@ -350,7 +359,15 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-detail`, data, visible: data.length > 0, mesh: meshes[k].detail, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: { ambient: 0.5, diffuse: 0.5, shininess: 96, specularColor: [200, 205, 215] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
           ];
         }),
-        new SimpleMeshLayer<CarAgent>({ id: 'ga-traffic-sim-car-lamps', data: byKind.get('car') ?? [], mesh: lampMesh, getPosition: pos, getOrientation: ori, getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : [120, 14, 14, 255]), material: false, updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame } }),
+        ...VEHICLE_KINDS.flatMap((k) => {
+          const data = byKind.get(k) ?? [];
+          const on = night && data.length > 0;
+          return [
+            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-beam`, data, visible: on, mesh: lights[k].beam, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 70], material: false, parameters: { depthWriteEnabled: false }, updateTriggers: { getPosition: frame, getOrientation: frame } }),
+            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-night-lamps`, data, visible: on, mesh: lights[k].lamps, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: false, updateTriggers: { getPosition: frame, getOrientation: frame } }),
+          ];
+        }),
+        new SimpleMeshLayer<CarAgent>({ id: 'ga-traffic-sim-car-lamps', data: byKind.get('car') ?? [], mesh: lampMesh, getPosition: pos, getOrientation: ori, getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : night ? [210, 22, 18, 255] : [120, 14, 14, 255]), material: false, updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame } }),
       ],
     });
     raf = requestAnimationFrame(draw);

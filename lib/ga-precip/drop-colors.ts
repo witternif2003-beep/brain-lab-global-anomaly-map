@@ -1,7 +1,8 @@
 import type { Droplets } from './droplets';
 
-/** Translucent water blue (matched to the user's reference photo); snow stays white. Not measured: water is nearly clear at drop size. */
-export const WATER_RGBA = [60, 150, 215, 175] as const;
+/** Clear water: a faint cool tint at low alpha, so a drop reads by its bright specular highlight and glint, like a real
+ * transparent drop (water is nearly colourless at millimetre size). Snow stays white. */
+export const WATER_RGBA = [215, 235, 250, 80] as const;
 const GLINT_RGBA = [235, 248, 255, 245] as const;
 const SNOW_RGBA = [235, 240, 250, 220] as const;
 

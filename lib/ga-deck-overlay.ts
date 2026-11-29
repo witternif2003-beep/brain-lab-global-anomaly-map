@@ -959,7 +959,7 @@ function createLayers(state: DeckState): Layer[] {
       mesh: rainTeardrop(),
       getOrientation: [0, 0, 0],
       sizeScale: r.scale,
-      material: { ambient: 0.45, diffuse: 0.55, shininess: 96, specularColor: [255, 255, 255] },
+      material: { ambient: 0.2, diffuse: 0.25, shininess: 220, specularColor: [255, 255, 255] },
       pickable: false,
       parameters: { depthCompare: 'always', depthWriteEnabled: false, cullMode: 'back' },
     }));

@@ -27,28 +27,31 @@ test('jam zone covers 30% of each line', () => {
   assert.ok(Math.abs(jam / N - JAM_FRACTION) < 0.001);
 });
 
-test('densities: 200/km jammed, 35/km free (jam pitch ≥ 5 m, so 4 m cars never overlap); speeds 15 and 100 km/h', () => {
+test('densities: up to 200/km jammed (fewer where long rigs need the room), 35/km free; speeds near 15 km/h and 70 mph', () => {
   const sim = new TrafficSim([I75], 10_000);
-  const km = sim.edges[0].length / 1000;
-  const jam = sim.agents.filter((a) => a.speed === JAM_SPEED_MS).length;
-  const free = sim.agents.filter((a) => a.speed === FREE_SPEED_MS).length;
-  assert.ok(Math.abs(jam - 200 * km * 0.3) <= 1, `jam ${jam}`);
-  assert.ok(Math.abs(free - 35 * km * 0.7) <= 1, `free ${free}`);
+  const e = sim.edges[0];
+  const km = e.length / 1000;
+  const jam = sim.agents.filter((a) => inJam(e, a.offsetDistance));
+  const free = sim.agents.filter((a) => !inJam(e, a.offsetDistance));
+  assert.ok(jam.length <= 200 * km * 0.3 + 1 && jam.length >= 0.75 * 200 * km * 0.3, `jam ${jam.length}`);
+  assert.ok(Math.abs(free.length - 35 * km * 0.7) <= 3, `free ${free.length}`);
+  assert.ok(jam.every((a) => a.speed <= JAM_SPEED_MS * 1.12 + 1e-9));
+  assert.ok(free.every((a) => a.speed >= FREE_SPEED_MS * 0.85 - 1e-9 && a.speed <= FREE_SPEED_MS * 1.12 + 1e-9));
   assert.ok(1000 / flowDensityPerKm({ level: 0 }) >= 5);
 });
 
-test('agents advance by speed × dt and wrap to the start of the line', () => {
-  const sim = new TrafficSim([I75], 10_000);
+test('agents advance by about speed × dt and wrap to the start of the line', () => {
+  const sim = new TrafficSim([I75], 1);
   const e = sim.edges[0];
   const a = sim.agents[0];
   const d0 = a.offsetDistance;
   const v = a.speed;
   sim.tick(1000);
   const moved = a.offsetDistance - d0;
-  assert.ok(Math.abs(moved - v) < 1e-6 || moved < 0);
+  assert.ok(Math.abs(moved - v) < 1.5, `moved ${moved} v ${v}`);
   a.offsetDistance = e.length - 1;
   sim.tick(1000);
-  assert.ok(a.offsetDistance < 30 && a.offsetDistance >= 0);
+  assert.ok(a.offsetDistance < 40 && a.offsetDistance >= 0, String(a.offsetDistance));
 });
 
 test('agent cap holds and short fragments are skipped', () => {
@@ -63,7 +66,7 @@ test('SIM vehicles run by default and stop only with ?traffic=off', () => {
   assert.equal(trafficSimEnabled('?x=1&traffic=off'), false);
 });
 
-test('TomTom-bound lines: speed = 100 km/h × traffic_level, density 35→200/km by jamFactor, closures stop', () => {
+test('TomTom-bound lines: road speed = 70 mph × traffic_level, density 35→200/km by jamFactor, closures stop', () => {
   assert.ok(Math.abs(flowSpeedMs({ level: 1 }) - FREE_SPEED_MS) < 1e-9);
   assert.ok(Math.abs(flowSpeedMs({ level: 0.5 }) - FREE_SPEED_MS / 2) < 1e-9);
   assert.equal(flowSpeedMs({ level: 0 }), CRAWL_SPEED_MS);
@@ -74,14 +77,15 @@ test('TomTom-bound lines: speed = 100 km/h × traffic_level, density 35→200/km
   const sim = new TrafficSim([I75, I75.map(([x, y]) => [x + 0.1, y] as LngLat)], 100_000, undefined, [{ level: 1 }, { level: 0.1 }]);
   const onLine = (i: number) => sim.agents.filter((a) => a.edgeIndex === i);
   assert.ok(onLine(1).length > onLine(0).length * 5);
-  assert.ok(onLine(0).every((a) => Math.abs(a.speed - FREE_SPEED_MS) < 1e-9));
-  assert.ok(onLine(1).every((a) => Math.abs(a.speed - FREE_SPEED_MS * 0.1) < 1e-9));
+  const within = (a: { speed: number }, v: number) => a.speed >= v * 0.85 - 1e-9 && a.speed <= v * 1.12 + 1e-9;
+  assert.ok(onLine(0).every((a) => within(a, FREE_SPEED_MS)));
+  assert.ok(onLine(1).every((a) => within(a, FREE_SPEED_MS * 0.1)));
   sim.tick(1000);
-  assert.ok(onLine(1).every((a) => Math.abs(a.speed - FREE_SPEED_MS * 0.1) < 1e-9));
+  assert.ok(onLine(1).every((a) => a.speed <= FREE_SPEED_MS * 0.1 * 1.12 + 1e-9));
 });
 
 test('car telemetry: mph conversion, SIM label, 4-level status by mph', () => {
-  assert.ok(Math.abs(msToMph(FREE_SPEED_MS) - 62.137) < 0.01);
+  assert.ok(Math.abs(msToMph(FREE_SPEED_MS) - 70) < 0.001);
   assert.equal(carLabel({ id: 'car-3-7', speed: 20 }), 'SIM car-3-7 | 44.7 mph');
   const mph = (m: number) => ({ speed: m / 2.2369362920544 });
   assert.equal(carStatus(mph(5)).label, 'Stopped');
@@ -107,9 +111,9 @@ test('updateFlows: fresh TomTom level changes car speed in place without respawn
   const sim = new TrafficSim([line], 100, undefined, [{ level: 1 }]);
   const ids = sim.agents.map((a) => a.id);
   assert.equal(sim.updateFlows([{ level: 0.2 }]), 1);
-  sim.tick(16);
+  sim.tick(30_000);
   assert.deepEqual(sim.agents.map((a) => a.id), ids);
-  assert.ok(sim.agents.every((a) => Math.abs(a.speed - FREE_SPEED_MS * 0.2) < 1e-9));
+  assert.ok(sim.agents.every((a) => a.speed <= FREE_SPEED_MS * 0.2 * 1.12 + 0.2), sim.agents.map((a) => a.speed).join());
   assert.equal(sim.updateFlows([undefined]), 0);
 });
 

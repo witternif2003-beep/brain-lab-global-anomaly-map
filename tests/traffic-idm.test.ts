@@ -1,0 +1,73 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { FREE_SPEED_MS, IDM_S0_M, MIN_GAP_M, SIM_LANES, TrafficSim, idmAccel, laneLat, vehicleLength, type CarAgent, type LngLat } from '../lib/traffic-sim';
+import { isNight, beamMesh, nightLampMesh } from '../lib/vehicle-lights';
+import { VEHICLE_KINDS } from '../lib/vehicle-meshes';
+import { PARAPET_PROUD_M } from '../lib/traffic-bridges';
+
+const I75: LngLat[] = [0, 1, 2, 3, 4].map((i) => [-84.39, 33.70 + (i * 0.145) / 4] as LngLat);
+
+/** Smallest bumper gap between any two vehicles whose lateral positions overlap (same lane or mid-change). */
+function minGap(sim: TrafficSim): number {
+  let min = Infinity;
+  const byEdge = new Map<number, CarAgent[]>();
+  for (const a of sim.agents) byEdge.set(a.edgeIndex, [...(byEdge.get(a.edgeIndex) ?? []), a]);
+  for (const [ei, cars] of byEdge) {
+    const len = sim.edges[ei].length;
+    for (let i = 0; i < cars.length; i++) for (let j = 0; j < cars.length; j++) {
+      const f = cars[i], l = cars[j];
+      if (f === l || Math.abs((f.lat ?? 0) - (l.lat ?? 0)) >= 2.6) continue;
+      const d = (((l.offsetDistance - f.offsetDistance) % len) + len) % len;
+      if (d > len / 2) continue;
+      min = Math.min(min, d - (vehicleLength(f) + vehicleLength(l)) / 2);
+    }
+  }
+  return min;
+}
+
+test('IDM: free road accelerates toward v0, closing on a stopped leader brakes hard', () => {
+  assert.ok(idmAccel('car', 20, 30, Infinity, 0) > 0);
+  assert.ok(Math.abs(idmAccel('car', 30, 30, Infinity, 0)) < 1e-9);
+  assert.ok(idmAccel('car', 30, 30, 20, 0) < -3);
+  assert.ok(idmAccel('semi', 20, 30, Infinity, 0) < idmAccel('car', 20, 30, Infinity, 0));
+});
+
+test('mixed traffic never overlaps: 2 simulated minutes of jam + free flow, all kinds, gaps ≥ MIN_GAP_M', () => {
+  const sim = new TrafficSim([I75], 3000);
+  assert.ok(new Set(sim.agents.map((a) => a.kind)).size >= 3);
+  assert.ok(minGap(sim) >= IDM_S0_M - 1e-6, `spawn gap ${minGap(sim)}`);
+  for (let s = 0; s < 120; s++) {
+    sim.tick(1000);
+    assert.ok(minGap(sim) >= MIN_GAP_M - 1e-6, `t=${s}s gap ${minGap(sim)}`);
+  }
+  assert.ok(sim.agents.some((a) => a.lane !== undefined && a.lane > 0));
+});
+
+test('a fast car overtakes a slow big rig by changing lanes, without touching it', () => {
+  const sim = new TrafficSim([I75], 2, undefined, [{ level: 1 }]);
+  const [rig, car] = sim.agents;
+  Object.assign(rig, { kind: 'semi', lane: 0, fromLane: 0, lat: laneLat(0), offsetDistance: 2000, speed: FREE_SPEED_MS * 0.8, v0f: 0.8 });
+  Object.assign(car, { kind: 'car', lane: 0, fromLane: 0, lat: laneLat(0), offsetDistance: 1900, speed: FREE_SPEED_MS * 1.1, v0f: 1.1, lcWait: 0 });
+  let changed = false;
+  for (let s = 0; s < 600; s++) {
+    sim.tick(100);
+    if (car.lane !== 0) changed = true;
+    assert.ok(minGap(sim) >= MIN_GAP_M - 1e-6);
+  }
+  assert.ok(changed, 'car never left the rig lane');
+  assert.ok(car.offsetDistance > rig.offsetDistance + 100, `car ${car.offsetDistance} rig ${rig.offsetDistance}`);
+  assert.equal(SIM_LANES, 3);
+});
+
+test('headlights: night in Atlanta at 23:00 UTC in late November, day at 17:00 UTC', () => {
+  assert.equal(isNight(new Date('2026-11-29T23:30:00Z'), -84.39, 33.75), true);
+  assert.equal(isNight(new Date('2026-11-29T17:00:00Z'), -84.39, 33.75), false);
+  for (const k of VEHICLE_KINDS) {
+    assert.equal(beamMesh(k).positions.value.length, 18);
+    assert.ok(nightLampMesh(k).positions.value.length > 0);
+  }
+});
+
+test('bridge parapets stand proud of the deck edge (no coplanar z-fighting)', () => {
+  assert.ok(PARAPET_PROUD_M > 0);
+});
