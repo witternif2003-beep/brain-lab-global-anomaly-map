@@ -120,12 +120,13 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
 4. Rain/snow: build from NOAA MRMS (precip rate, type, update interval); show source grid size and timestamp.
 5. Older pending items: see task list in Devin session (elections modules, ICAO aircraft classes, NOAA audit, /sim-nodes).
 
-0q. [ ] IN PROGRESS (user 2026-11-29 16:47 "proof grade photo extreme vivid detail ... smoothen out the bridges and roads must appear ultra realistic", photo IMG_9802 at GDOT-1181).
+0q. [x] DONE (user 2026-11-29 16:47 "proof grade photo extreme vivid detail ... smoothen out the bridges and roads must appear ultra realistic", photo IMG_9802 at GDOT-1181).
    Accept: no starfield showing through the ground at street zoom; bridge decks continuous; asphalt roads + lane markings (styling, OSM has no lane geometry); cars in real paint colours, still labelled SIM; tsc/test/build; push PR #4; deploy; probe.
    Findings: prod terrain z14-17 tiles at the site HTTP 200, 1m fraction 1.0, tile-edge diff <=0.5 m (DEM is continuous); 213 Esri tiles HTTP 200 in probe.
    Map canvas is transparent (GodsEyeMap.tsx ~1695) so any undrawn ground tile shows the star canvas. Cyan wide band = ROAD_LINE_COLOR.primary #7ff7f2.
    Done (uncommitted, 2026-11-29): lib/road-markings.ts (MUTCD 3A/3B white/yellow edge, centre, 10ft/30ft lane lines z16+, lanes are class estimates); lib/ga-roads-overlay.ts asphalt colours z15->16 + concrete casing; lib/traffic-bridges.ts SLAB_STEP_M 5->2 + parapetPolygons (0.81 m); traffic-overlay deck colour asphalt, vertical-gradient off, cars: per-id paint palette + glass/tyre/headlamp mesh + tail-lamp mesh (SIM label kept); lib/map/ground-fallback.ts background under imagery from z10; gpu-ledger-controller no longer shrinks terrain-dem cache. tests/road-realism.test.ts (7). tsc 0, npm test 527/527, build 0.
-   Next: local probe screenshot at GDOT-1181 -> commit -> push PR #4 -> vercel deploy -> prod probe.
+   Proof: commit f39a981 pushed to devin/1790587184-jurisdiction-cards (PR #4); vercel deploy --prod exit 0 (dpl_BXzinJHLFmgKepCnotj5UpQZZg3t); prod /godseye-telemetry, /api/health, /api/traffic-flow HTTP 200; prod EGL probe at GDOT-1181 z17.3: 651 deck+parapet slabs, 8 OSM bridges, 0 page errors, screenshot ~/gpuprobe/bridge-prod-real.png (no starfield through ground). Not verified: iPhone Safari; TomTom flow had not loaded in the probe window (osm fallback).
+   Next: user iPhone check at GDOT-1181.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
