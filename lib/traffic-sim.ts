@@ -89,6 +89,8 @@ export interface SimEdge {
   lanes: number;
   laneW: number;
   latBase: number;
+  /** Stable line identity across rebuilds (TomTom key or OSM vertex key), used to keep vehicles on screen. */
+  key?: string;
   /** True for local-road lines: fixed speed, not refreshed from TomTom. */
   local?: boolean;
 }
@@ -221,10 +223,12 @@ export class TrafficSim {
   readonly edges: SimEdge[];
   readonly agents: CarAgent[] = [];
   private byEdge: CarAgent[][] = [];
+  private readonly maxAgents: number;
 
-  constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: (LineFlow | undefined)[], ways?: (LineWay | undefined)[]) {
+  constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: (LineFlow | undefined)[], ways?: (LineWay | undefined)[], keys?: (string | undefined)[]) {
+    this.maxAgents = maxAgents;
     this.edges = lines
-      .map((c, i) => buildEdge(c, i, elevations?.[i], flows?.[i], ways?.[i]))
+      .map((c, i) => Object.assign(buildEdge(c, i, elevations?.[i], flows?.[i], ways?.[i]), keys?.[i] ? { key: keys[i] } : {}))
       .filter((e) => e.coords.length >= 2 && e.length >= (e.flow ? MIN_FLOW_EDGE_M : MIN_EDGE_M));
     const counts = this.edges.map((e) => {
       const km = e.length / 1000;
@@ -272,6 +276,38 @@ export class TrafficSim {
       });
       this.byEdge[ei] = mine;
     });
+  }
+
+  /**
+   * Keep vehicles that were already on screen: every edge whose key, length and lane count match an edge of `prev`
+   * takes over prev's vehicles (position, speed, lane) instead of fresh spawns, so a pan or zoom no longer makes
+   * vehicles vanish and reappear elsewhere. Fresh spawns on new edges are trimmed first to stay within the cap.
+   * Returns how many vehicles were carried over.
+   */
+  adopt(prev: TrafficSim): number {
+    const prevByKey = new Map<string, number>();
+    prev.edges.forEach((e, i) => e.key && prevByKey.set(e.key, i));
+    const kept = new Set<number>();
+    let carried = 0;
+    this.edges.forEach((e, ei) => {
+      const pi = e.key ? prevByKey.get(e.key) : undefined;
+      if (pi === undefined) return;
+      const pe = prev.edges[pi];
+      if (Math.abs(pe.length - e.length) > 1 || pe.lanes !== e.lanes) return;
+      this.byEdge[ei] = (prev.byEdge[pi] ?? []).map((a) => Object.assign(a, { edgeIndex: ei }));
+      carried += this.byEdge[ei].length;
+      kept.add(ei);
+    });
+    let room = this.maxAgents - carried;
+    this.agents.length = 0;
+    this.edges.forEach((_, ei) => {
+      if (kept.has(ei)) { this.agents.push(...this.byEdge[ei]); return; }
+      const fresh = (this.byEdge[ei] ?? []).slice(0, Math.max(0, room));
+      room -= fresh.length;
+      this.byEdge[ei] = fresh;
+      this.agents.push(...fresh);
+    });
+    return carried;
   }
 
   /** Swap in fresh TomTom flow per edge (same order as the constructor lines) without respawning cars; returns how many edges changed speed. */

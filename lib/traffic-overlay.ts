@@ -10,6 +10,12 @@ import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHAL
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
 import { beamMesh, isNight, nightLampMesh } from './vehicle-lights';
+import { bridgeDeckMesh, type DeckSpan } from './bridge-mesh';
+
+/** OSM vertex key for a line, stable across rebuilds while the same tiles are loaded. */
+const lineKey = (l: LngLat[]) => `${l.length}:${l[0][0].toFixed(6)},${l[0][1].toFixed(6)}:${l[l.length - 1][0].toFixed(6)},${l[l.length - 1][1].toFixed(6)}`;
+/** `?deck=extrusion` restores the MapLibre fill-extrusion slab decks instead of the smooth deck.gl mesh. */
+const meshDecks = () => typeof location === 'undefined' || new URLSearchParams(location.search).get('deck') !== 'extrusion';
 
 export const TRAFFIC_SIM_PARAM = 'traffic';
 const ROAD_SOURCE = 'ofm-buildings';
@@ -210,6 +216,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
   let last = performance.now();
   let frame = 0;
   let simKeys: string[] = [];
+  let carried = 0;
   let selected: { car: CarAgent; popup: Popup; rows: HTMLElement[]; at: number } | null = null;
 
   const fillPopup = (rows: HTMLElement[], a: CarAgent) => {
@@ -247,6 +254,8 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
   const terrainAt = (c: LngLat) => map.queryTerrainElevation(c) ?? 0;
   let bridges: BridgeIndex = buildBridgeIndex([]);
   let osmDecks: DeckFeature[] = [];
+  let deckMesh: ReturnType<typeof bridgeDeckMesh> | null = null;
+  let deckOrigin: LngLat | null = null;
   /** Lifts every TomTom line onto the OSM decks, then redraws the draped flow (bridge spans cut out) and the deck stripes. */
   const drawFlow = (tt: ReturnType<typeof tomtomFlowLines>): BridgedLine[] => {
     const lifted = levelSharedDecks(tt.lines.map((l) => bridgeLine(bridges, l, terrainAt)));
@@ -265,7 +274,10 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     const onFlow = ttAll.lines.length > 0;
     const profiles = osmBridgeProfiles(map, terrainAt);
     bridges = profiledBridgeIndex(profiles.map((p) => p.line));
-    osmDecks = profiles.flatMap((p) => {
+    const spans: DeckSpan[] = profiles.map((p) => ({ line: p.line, width: ROAD_WIDTH_M[p.cls] ?? ROAD_WIDTH_M.minor, color: ROAD_ASPHALT_COLOR[p.cls] ?? ROAD_ASPHALT_COLOR.minor }));
+    deckOrigin = spans[0]?.line.coords[0] ?? null;
+    deckMesh = meshDecks() && deckOrigin ? bridgeDeckMesh(spans, deckOrigin) : null;
+    osmDecks = deckMesh ? [] : profiles.flatMap((p) => {
       const w = ROAD_WIDTH_M[p.cls] ?? ROAD_WIDTH_M.minor;
       return [...osmDeckPolygons(p.line, w, ROAD_ASPHALT_COLOR[p.cls] ?? ROAD_ASPHALT_COLOR.minor, terrainAt), ...parapetPolygons(p.line, w, terrainAt)];
     });
@@ -301,6 +313,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     (window as unknown as { __gaBridges?: typeof bridgeDiag }).__gaBridges = bridgeDiag;
     console.info('[ga-bridges]', JSON.stringify(bridgeDiag));
     const ways: (LineWay | undefined)[] = lines.map(() => undefined);
+    const keysAll: string[] = onFlow ? [...tt.keys] : lines.map(lineKey);
     const flowsAll: (LineFlow | undefined)[] = onFlow ? [...tt.flows] : [];
     let localLines = 0;
     if (map.getZoom() >= LOCAL_SIM_MIN_ZOOM) {
@@ -312,13 +325,16 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
           lines.push(b.coords);
           elev.push(b.ground.map((g, j) => g + b.offsets[j]));
           ways.push(way);
+          keysAll.push(`L${dir}:${lineKey(r.coords)}`);
           flowsAll.push(undefined);
           localLines++;
         }
       }
     }
     cap = capNow();
-    sim = new TrafficSim(lines, cap, elev, onFlow ? flowsAll : undefined, ways);
+    const prevSim = sim;
+    sim = new TrafficSim(lines, cap, elev, onFlow ? flowsAll : undefined, ways, keysAll);
+    carried = sim.adopt(prevSim);
     byKind = new Map(VEHICLE_KINDS.map((k) => [k, sim.agents.filter((a) => a.kind === k)]));
     simKeys = onFlow ? tt.keys : [];
     closeSelected();
@@ -379,7 +395,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       night = isNight(new Date(), c.lng, c.lat);
     }
     if (frame % 30 === 0) {
-      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])), night, cap, edges: sim.edges.length, localEdges: sim.edges.filter((e) => e.local).length, laneChanging: sim.agents.filter((a) => a.fromLane !== a.lane).length };
+      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])), night, cap, edges: sim.edges.length, localEdges: sim.edges.filter((e) => e.local).length, laneChanging: sim.agents.filter((a) => a.fromLane !== a.lane).length, carried, deckMeshTris: deckMesh ? deckMesh.positions.value.length / 9 : 0 };
     }
     const pos = (d: CarAgent): [number, number, number] => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M];
     const ori = (d: CarAgent): [number, number, number] => [0, -d.bearing, 0];
@@ -390,6 +406,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     };
     overlay.setProps({
       layers: [
+        new SimpleMeshLayer<LngLat>({ id: 'ga-bridge-deck-mesh', data: deckOrigin ? [deckOrigin] : [], visible: !!deckMesh && map.getZoom() >= BRIDGE_DECK_MIN_ZOOM, mesh: deckMesh ?? lampMesh, getPosition: (d) => [d[0], d[1], 0], getOrientation: [0, 0, 0], getColor: [255, 255, 255, 255], material: { ambient: 0.55, diffuse: 0.6, shininess: 16, specularColor: [40, 40, 40] }, pickable: false }),
         ...VEHICLE_KINDS.flatMap((k) => {
           const data = byKind.get(k) ?? [];
           return [

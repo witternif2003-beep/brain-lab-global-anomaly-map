@@ -145,6 +145,11 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Done: lib/traffic-local.ts (primary..minor at z>=15, lanes/widths from road-markings LANES, both directions on the right, speeds 25-45 mph ESTIMATED, skips roads already covered by TomTom/motorway lines); per-line lanes/laneW/latBase in lib/traffic-sim.ts (LineWay); drop-colors.ts WATER_RGBA [64,164,236,150], sparkle exponent 8; ga-deck-overlay.ts rain material ambient 0.85. tsc 0; npm test 536/536; build exit 0.
   Local phone-sized Chromium probe (z17, [-84.3556,33.7095]): 869 sim lines, 832 local carriageways, 1,739 cars / 12 buses / 60 trucks / 181 big rigs, night=true, 26 changing lanes, 0 page errors; screenshot timed out (SwiftShader).
   Next: user iPhone recheck at street zoom.
+- [ ] 0u. User 2026-11-29 19:42/19:43 (IMG_9807): "5% darker blue for rain droplets ... deter vehicles from disappearing once appeared" + "prof grade all bridges".
+  Cause (bridges): decks were 2 m flat-topped fill-extrusion slabs; each slab's top was one height, so on slopes neighbours stepped -> jagged edge. Cause (vanishing): every map move rebuilt TrafficSim from scratch, respawning all vehicles.
+  Done: lib/bridge-mesh.ts (one continuous deck.gl SimpleMeshLayer mesh per view: deck top per vertex = ground+offset, sides, soffit, 0.81 m parapets; `?deck=extrusion` restores old slabs); TrafficSim keys + adopt() carry vehicles over on rebuild for edges with same key/length/lanes; WATER_RGBA [61,156,224,150] (5% darker). tsc 0; npm test 538/538; build exit 0.
+  Local phone-sized Chromium probe at GDOT-1181 z16: 2 OSM bridges, deckMeshTris 300, deckSlabs 0, 930 sim vehicles, 0 errors at first read; pan step killed by SwiftShader/timeout (exit 124), so carry-over is proven by unit test only.
+  Next: user iPhone recheck of bridges and of vehicles staying put while panning.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with

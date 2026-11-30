@@ -92,3 +92,28 @@ test('local roads: two-way minor road gets one lane each way on the right of tra
   assert.equal(mostlyCovered(coverGrid([road]), road), true);
   assert.equal(mostlyCovered(coverGrid([road]), [[-84.29, 33.80], [-84.29, 33.81]]), false);
 });
+
+test('rebuild keeps vehicles: same-key edges carry their vehicles over unchanged; new edges spawn within the cap', () => {
+  const a = new TrafficSim([I75], 500, undefined, undefined, undefined, ['k1']);
+  for (let s = 0; s < 10; s++) a.tick(1000);
+  const before = a.agents.map((x) => `${x.id}@${x.offsetDistance.toFixed(3)}`);
+  const other: LngLat[] = I75.map(([x, y]) => [x + 0.05, y] as LngLat);
+  const b = new TrafficSim([I75, other], 500, undefined, undefined, undefined, ['k1', 'k2']);
+  const carried = b.adopt(a);
+  assert.equal(carried, before.length);
+  assert.deepEqual(b.agents.filter((x) => x.edgeIndex === 0).map((x) => `${x.id}@${x.offsetDistance.toFixed(3)}`), before);
+  assert.ok(b.agents.length <= 500);
+});
+
+test('bridge deck mesh: one smooth surface, deck top at ground + offset per vertex, parapets above it', async () => {
+  const { bridgeDeckMesh } = await import('../lib/bridge-mesh');
+  const coords: LngLat[] = [[-84.39, 33.70], [-84.39, 33.7005], [-84.39, 33.701]];
+  const line = { coords, ground: [300, 290, 300], layers: [1, 1, 1], offsets: [0, 10, 0], onBridge: true };
+  const m = bridgeDeckMesh([{ line, width: 10, color: '#414449' }], coords[0]);
+  const z = m.positions.value.filter((_, i) => i % 3 === 2);
+  assert.ok(z.length > 0 && z.length % 3 === 0);
+  assert.equal(Math.max(...z).toFixed(2), (300 + 0.81).toFixed(2));
+  const tops = [...new Set([...z].map((v) => v.toFixed(2)))];
+  assert.ok(tops.includes('300.00'), tops.join());
+  for (let i = 0; i < m.normals.value.length; i += 3) assert.ok(Math.abs(Math.hypot(m.normals.value[i], m.normals.value[i + 1], m.normals.value[i + 2]) - 1) < 1e-4);
+});
