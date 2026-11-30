@@ -37,6 +37,7 @@ import { fullArray, releaseAfterUpload } from './ga-lidar/gpu-upload';
 import { GpuPassTimer } from './ga-lidar/gpu-timer';
 import { lidarBudget, qualityCrashes, qualityTouch, safeQualityRequested } from './map/touch-gpu-budget';
 import { gpuCrashCount, gpuSafeMode } from './map/crash-guard';
+import { lidarCrashCap } from './map/lidar-crash-cap';
 import { drawingBufferBytes, LIDAR_BYTES_PER_POINT, LIDAR_MIN_POINTS, lidarBytesPerPoint, lidarPointBudget, vramTargetBytes } from './map/vram-budget';
 import { vramMeterInstalled, vramSnapshot } from './map/vram-meter';
 import { lidarSliceCeiling } from './map/gpu-ledger';
@@ -430,7 +431,8 @@ export class GaLidar3DLayer implements CustomLayerInterface {
 
   /** LiDAR point budget: the 20,000,000 ceiling (capped at the ledger's LiDAR share, counting the JavaScript copy phones also hold), lowered to what fits in the GPU-memory target next to everything else on the map. */
   private pointBudget(): number {
-    const ceiling = Math.min(lidarBudget(qualityTouch(), qualityCrashes(gpuCrashCount())).points, lidarSliceCeiling(this.vramTarget(), lidarBytesPerPoint(qualityTouch())));
+    const baseCeiling = Math.min(lidarBudget(qualityTouch(), qualityCrashes(gpuCrashCount())).points, lidarSliceCeiling(this.vramTarget(), lidarBytesPerPoint(qualityTouch())));
+    const ceiling = navigator.maxTouchPoints > 0 ? Math.min(baseCeiling, lidarCrashCap()) : baseCeiling;
     const used = this.measuredVram();
     const budget = used === null ? ceiling : lidarPointBudget({ ceiling, targetBytes: this.vramTarget(), otherBytes: used - this.lidarBytes(), bytesPerPoint: lidarBytesPerPoint(qualityTouch()) });
     this.stats.pointBudget = budget;
