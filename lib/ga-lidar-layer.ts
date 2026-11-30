@@ -161,6 +161,9 @@ export function gaLidarNodes(map: MapLibreMap): LidarNodeData[] {
   return liveLayers.get(map)?.nodeData() ?? [];
 }
 
+/** Concurrent EPT hierarchy fetches; unbounded, a z12 view queued 1,119 at once and Chrome failed them with ERR_INSUFFICIENT_RESOURCES. */
+const HIERARCHY_PARALLEL = 6;
+
 export class GaLidar3DLayer implements CustomLayerInterface {
   readonly id = 'ga-lidar-3d';
   readonly type = 'custom' as const;
@@ -340,7 +343,11 @@ export class GaLidar3DLayer implements CustomLayerInterface {
     await this.hierarchy(project, '0-0-0-0');
     let plan = planNodes(project, this.hierarchies.get(project.name) ?? {}, view);
     for (let round = 0; round < 8 && plan.pendingHierarchy.length; round++) {
-      await Promise.all(plan.pendingHierarchy.map((k) => this.hierarchy(project, k)));
+      const pending = [...plan.pendingHierarchy];
+      const next = async () => {
+        for (let k = pending.shift(); k !== undefined && gen === this.generation; k = pending.shift()) await this.hierarchy(project, k);
+      };
+      await Promise.all(Array.from({ length: HIERARCHY_PARALLEL }, next));
       if (gen !== this.generation) return;
       const merged = this.hierarchies.get(project.name) ?? {};
       plan = planNodes(project, merged, view);

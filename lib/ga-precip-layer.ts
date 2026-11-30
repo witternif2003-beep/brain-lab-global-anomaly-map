@@ -9,6 +9,9 @@ import { qualityTouch } from './map/touch-gpu-budget';
 import { precipColor, type PrecipPhase, type PrecipSummary } from './ga-precip/precip-cells';
 
 /** Observed rain, snow and hail on the ground over Georgia from NOAA MRMS (type + rate + last-hour total), refreshed every 2 min. */
+/** One retry after a failed MRMS fetch (e.g. a cold-start 502) instead of waiting for the next poll. */
+const PRECIP_RETRY_MS = 15_000;
+
 export const PRECIP_SOURCE = 'ga-precip';
 export const PRECIP_LAYER = 'ga-precip-fill';
 const REFRESH_MS = 2 * 60_000;
@@ -153,6 +156,7 @@ export function addGaPrecipLayer(map: MapLibreMap): void {
   map.on('click', PRECIP_LAYER, (e) => popup(map, e));
   map.on('moveend', () => reseed(map));
 
+  let retrying = false;
   const refresh = async () => {
     try {
       const r = await fetch(`/api/ga-precip${qualityTouch() ? '?lite=1' : ''}`);
@@ -178,6 +182,10 @@ export function addGaPrecipLayer(map: MapLibreMap): void {
       });
     } catch (err) {
       reportGaFeed(map, { id: 'precip', label: 'Rain / snow / hail (NOAA MRMS)', color: COLORS.rain, count: null, updatedAt: null, sourceUrl: DOCS, error: err instanceof Error ? err.message : String(err), staleAfterMin: 10 });
+      if (!retrying) {
+        retrying = true;
+        window.setTimeout(() => { retrying = false; void refresh(); }, PRECIP_RETRY_MS);
+      }
     }
   };
   void refresh();
