@@ -140,6 +140,12 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   FAILED TWICE (stopped per quota rule): live phone-sized Chromium probe at downtown Atlanta z15/z16 -> window.__gaVehicles undefined after 45 s, 0 page errors, screenshot timed out (90 s) under SwiftShader. Traffic + night lamps NOT visually confirmed on live site.
   Next: 1) user iPhone check at night on I-75/I-85; 2) if no vehicles at close zoom, debug traffic-overlay rebuild at z>=15 (known open issue from 0r). Unverified: GA headlight statute text (O.C.G.A. 40-8-20 sites 403), iPhone performance at 6,000 vehicles.
 
+- [ ] 0t. User 2026-11-29 19:03 (IMG_9806, 5 m scale, two-lane road, no vehicles, drops dark grey): "proof grade all vehicles render and the color of the rain droplets must be water liquid blue with sun sparkle".
+  Cause: SIM vehicles only ran on motorway/trunk or TomTom lines; drops were alpha-80 pale tint under ambient 0.2 lighting -> dark specks.
+  Done: lib/traffic-local.ts (primary..minor at z>=15, lanes/widths from road-markings LANES, both directions on the right, speeds 25-45 mph ESTIMATED, skips roads already covered by TomTom/motorway lines); per-line lanes/laneW/latBase in lib/traffic-sim.ts (LineWay); drop-colors.ts WATER_RGBA [64,164,236,150], sparkle exponent 8; ga-deck-overlay.ts rain material ambient 0.85. tsc 0; npm test 536/536; build exit 0.
+  Local phone-sized Chromium probe (z17, [-84.3556,33.7095]): 869 sim lines, 832 local carriageways, 1,739 cars / 12 buses / 60 trucks / 181 big rigs, night=true, 26 changing lanes, 0 page errors; screenshot timed out (SwiftShader).
+  Next: user iPhone recheck at street zoom.
+
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
 `git push origin HEAD:devin/1790587184-jurisdiction-cards` (plain `git push origin HEAD` misses the PR). Commits e3580be..2c5b844 reached the PR branch only on 2026-11-24.

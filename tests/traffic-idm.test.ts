@@ -71,3 +71,24 @@ test('headlights: night in Atlanta at 23:00 UTC in late November, day at 17:00 U
 test('bridge parapets stand proud of the deck edge (no coplanar z-fighting)', () => {
   assert.ok(PARAPET_PROUD_M > 0);
 });
+
+test('local roads: two-way minor road gets one lane each way on the right of travel, at the class speed, no overlaps', async () => {
+  const { localWays, coverGrid, mostlyCovered, LOCAL_SPEED_MPH } = await import('../lib/traffic-local');
+  const ways = localWays('minor', 0);
+  assert.equal(ways.length, 2);
+  assert.deepEqual(ways.map((w) => w.dir), [1, -1]);
+  assert.equal(ways[0].way.lanes, 1);
+  assert.ok(ways[0].way.latBase > 1 && ways[0].way.latBase < 2, String(ways[0].way.latBase));
+  assert.equal(localWays('motorway', 0).length, 0);
+  assert.equal(localWays('primary', 1).length, 1);
+  const road: LngLat[] = [[-84.30, 33.80], [-84.30, 33.81]];
+  const sim = new TrafficSim([road, [...road].reverse()], 1000, undefined, undefined, ways.map((w) => w.way));
+  assert.ok(sim.agents.length > 5);
+  const v = LOCAL_SPEED_MPH.minor * 0.44704;
+  assert.ok(sim.agents.every((a) => a.speed <= v * 1.12 + 1e-9 && (a.lat ?? 0) > 1));
+  for (let s = 0; s < 60; s++) sim.tick(1000);
+  assert.ok(minGap(sim) >= MIN_GAP_M - 1e-6);
+  assert.ok(sim.agents.every((a) => a.lane === 0));
+  assert.equal(mostlyCovered(coverGrid([road]), road), true);
+  assert.equal(mostlyCovered(coverGrid([road]), [[-84.29, 33.80], [-84.29, 33.81]]), false);
+});

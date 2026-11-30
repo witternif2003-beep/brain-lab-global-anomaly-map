@@ -4,7 +4,7 @@ import { VEHICLE_DIMS_M, VM1_2022, vehicleKind, type VehicleKind } from './vehic
  * not observed vehicles: 30% of each line is a deterministic jam zone (200 vehicles/km at 15 km/h); the rest is
  * free flow (35/km at the 70 mph Interstate limit). When a line carries a TomTom `traffic_level` (current / free-flow
  * speed), the whole line instead runs at NOMINAL_FREE_FLOW_MS × level with density interpolated by jamFactor.
- * Each line has SIM_LANES lanes. Vehicles follow the one ahead with the Intelligent Driver Model (Treiber, Hennecke &
+ * Each line has SIM_LANES lanes (local roads: their own count per direction, see LineWay). Vehicles follow the one ahead with the Intelligent Driver Model (Treiber, Hennecke &
  * Helbing 2000, arxiv.org/abs/cond-mat/0002177) and change lanes to pass with MOBIL (Kesting, Treiber & Helbing 2007,
  * mtreiber.de/publications/MOBIL_TRB.pdf), so faster vehicles overtake slower ones and never overlap.
  */
@@ -31,6 +31,15 @@ export const NOMINAL_FREE_FLOW_MS = FREE_SPEED_MS;
 export const CRAWL_SPEED_MS = 5 / 3.6;
 
 /** Per-line flow from TomTom: speed = nominal × level (crawl floor, 0 when closed), density 35→200 /km as jamFactor 0→10. */
+/** Per-line carriageway: lane count, lateral offset of the carriageway centre (m, + = right of travel), and an optional fixed free speed + density (local roads). */
+export interface LineWay {
+  lanes: number;
+  laneW?: number;
+  latBase: number;
+  speedMs?: number;
+  densityPerKm?: number;
+}
+
 export interface LineFlow {
   level: number | null;
   closed?: boolean;
@@ -77,6 +86,11 @@ export interface SimEdge {
   jamStart: number;
   /** Set when the line comes from TomTom flow: one speed for the whole line, no synthetic jam zone. */
   flow?: { speedMs: number; densityPerKm: number };
+  lanes: number;
+  laneW: number;
+  latBase: number;
+  /** True for local-road lines: fixed speed, not refreshed from TomTom. */
+  local?: boolean;
 }
 
 /** Deterministic [0, 1) hash so jam placement is stable across reloads. */
@@ -94,12 +108,16 @@ export function carCount(expected: number, seed: number): number {
   return n + (unitHash(seed + 0x5bd1e995) < expected - n ? 1 : 0);
 }
 
-export function buildEdge(coords: LngLat[], seed: number, elev?: number[], flow?: LineFlow): SimEdge {
+export function buildEdge(coords: LngLat[], seed: number, elev?: number[], flow?: LineFlow, way?: LineWay): SimEdge {
   const cum = [0];
   for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversineM(coords[i - 1], coords[i]));
   const length = cum[cum.length - 1] ?? 0;
-  const e: SimEdge = { coords, elev: elev ?? coords.map(() => 0), cum, length, jamStart: unitHash(seed) * length };
+  const e: SimEdge = { coords, elev: elev ?? coords.map(() => 0), cum, length, jamStart: unitHash(seed) * length, lanes: Math.max(1, way?.lanes ?? SIM_LANES), laneW: way?.laneW ?? LANE_WIDTH_M, latBase: way?.latBase ?? 0 };
   if (flow) e.flow = { speedMs: flowSpeedMs(flow), densityPerKm: flowDensityPerKm(flow) };
+  else if (way?.speedMs !== undefined) {
+    e.flow = { speedMs: way.speedMs, densityPerKm: way.densityPerKm ?? FREE_DENSITY_PER_KM };
+    e.local = true;
+  }
   return e;
 }
 
@@ -178,7 +196,7 @@ export interface CarAgent {
 }
 
 export const vehicleLength = (a: Pick<CarAgent, 'kind'>): number => VEHICLE_DIMS_M[a.kind].length;
-export const laneLat = (lane: number, lanes = SIM_LANES): number => ((lanes - 1) / 2 - lane) * LANE_WIDTH_M;
+export const laneLat = (lane: number, lanes = SIM_LANES, laneW = LANE_WIDTH_M): number => ((lanes - 1) / 2 - lane) * laneW;
 
 /** IDM acceleration of `me` behind a leader at bumper gap `gap` m moving at `vLead` (Infinity gap = open road). */
 export function idmAccel(kind: VehicleKind, v: number, v0: number, gap: number, vLead: number): number {
@@ -204,9 +222,9 @@ export class TrafficSim {
   readonly agents: CarAgent[] = [];
   private byEdge: CarAgent[][] = [];
 
-  constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: LineFlow[]) {
+  constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: (LineFlow | undefined)[], ways?: (LineWay | undefined)[]) {
     this.edges = lines
-      .map((c, i) => buildEdge(c, i, elevations?.[i], flows?.[i]))
+      .map((c, i) => buildEdge(c, i, elevations?.[i], flows?.[i], ways?.[i]))
       .filter((e) => e.coords.length >= 2 && e.length >= (e.flow ? MIN_FLOW_EDGE_M : MIN_EDGE_M));
     const counts = this.edges.map((e) => {
       const km = e.length / 1000;
@@ -220,12 +238,12 @@ export class TrafficSim {
         [carCount(counts[ei].jam * k, ei * 2), e.jamStart, JAM_FRACTION * e.length],
         [carCount(counts[ei].free * k, ei * 2 + 1), e.jamStart + JAM_FRACTION * e.length, (1 - JAM_FRACTION) * e.length],
       ];
-      const lanes: { id: string; kind: VehicleKind; d: number }[][] = Array.from({ length: SIM_LANES }, () => []);
+      const lanes: { id: string; kind: VehicleKind; d: number }[][] = Array.from({ length: e.lanes }, () => []);
       let seq = 0;
       for (const [n, start, span] of zones) {
         for (let i = 0; i < n; i++) {
           const id = `car-${ei}-${seq++}`;
-          lanes[i % SIM_LANES].push({ id, kind: vehicleKind(id, e.flow ? VM1_2022.all : VM1_2022.interstate), d: (start + ((i + 0.5) / n) * span) % e.length });
+          lanes[i % e.lanes].push({ id, kind: vehicleKind(id, e.flow ? VM1_2022.all : VM1_2022.interstate), d: (start + ((i + 0.5) / n) * span) % e.length });
         }
       }
       const mine: CarAgent[] = [];
@@ -244,7 +262,7 @@ export class TrafficSim {
         for (const c of kept) {
           if (this.agents.length >= maxAgents) return;
           const p = positionAt(e, c.d);
-          const lat = laneLat(lane);
+          const lat = laneLat(lane, e.lanes, e.laneW) + e.latBase;
           const idm = IDM[c.kind];
           const v0f = idm.v0Lo + (idm.v0Hi - idm.v0Lo) * unitHash(seq * 7919 + c.d * 1000 + lane);
           const a: CarAgent = { id: c.id, edgeIndex: ei, offsetDistance: c.d, speed: speedAt(e, c.d) * v0f, kind: c.kind, lane, fromLane: lane, lat, v0f, lcWait: unitHash(c.d * 31 + ei) * 2, acc: 0, ...p, position: shift(p.position, p.bearing, lat) };
@@ -261,7 +279,7 @@ export class TrafficSim {
     let changed = 0;
     this.edges.forEach((e, i) => {
       const f = flows[i];
-      if (!f || !e.flow) return;
+      if (!f || !e.flow || e.local) return;
       const speedMs = flowSpeedMs(f);
       if (speedMs !== e.flow.speedMs) changed++;
       e.flow = { speedMs, densityPerKm: flowDensityPerKm(f) };
@@ -271,7 +289,7 @@ export class TrafficSim {
 
   /** Vehicles occupying each lane, sorted by distance; a vehicle crossing over counts in both lanes. */
   private laneLists(ei: number): CarAgent[][] {
-    const lists: CarAgent[][] = Array.from({ length: SIM_LANES }, () => []);
+    const lists: CarAgent[][] = Array.from({ length: this.edges[ei].lanes }, () => []);
     for (const a of this.byEdge[ei] ?? []) {
       lists[a.lane ?? 0].push(a);
       if (a.fromLane !== undefined && a.fromLane !== a.lane) lists[a.fromLane].push(a);
@@ -327,14 +345,14 @@ export class TrafficSim {
         let acc = this.accBehind(a, leadOwn);
         if (a.fromLane !== undefined && a.fromLane !== lane) acc = Math.min(acc, this.accBehind(a, TrafficSim.leaderIn(lists[a.fromLane], a, len)));
         a.lcWait = (a.lcWait ?? 0) - h;
-        if (a.lcWait <= 0 && a.fromLane === lane && SIM_LANES > 1) {
+        if (a.lcWait <= 0 && a.fromLane === lane && e.lanes > 1) {
           a.lcWait = 1;
           const follOwn = TrafficSim.followerIn(lists[lane], a, len);
           const follNowAcc = follOwn ? this.accBehind(follOwn.car, { car: a, gap: follOwn.gap }) : 0;
           const follAfterAcc = follOwn ? this.accBehind(follOwn.car, leadOwn && leadOwn.car !== follOwn.car ? { car: leadOwn.car, gap: follOwn.gap + vehicleLength(a) + leadOwn.gap } : null) : 0;
           let best = -1, bestGain = 0;
           for (const t of [lane + 1, lane - 1]) {
-            if (t < 0 || t >= SIM_LANES) continue;
+            if (t < 0 || t >= e.lanes) continue;
             const L = TrafficSim.leaderIn(lists[t], a, len);
             const F = TrafficSim.followerIn(lists[t], a, len);
             if ((L && L.gap < IDM_S0_M) || (F && F.gap < IDM_S0_M)) continue;
@@ -362,7 +380,7 @@ export class TrafficSim {
         if (d >= len) d %= len;
         a.offsetDistance = d;
         a.speed = v1;
-        const target = laneLat(a.lane ?? 0);
+        const target = laneLat(a.lane ?? 0, e.lanes, e.laneW) + e.latBase;
         const lat = a.lat ?? target;
         const dl = target - lat;
         a.lat = Math.abs(dl) <= LANE_CHANGE_MS * h ? target : lat + Math.sign(dl) * LANE_CHANGE_MS * h;
@@ -403,7 +421,8 @@ export class TrafficSim {
       const e = this.edges[a.edgeIndex];
       const p = positionAt(e, a.offsetDistance);
       const lat = a.lat ?? 0;
-      const latV = lat === laneLat(a.lane ?? 0) ? 0 : Math.sign(laneLat(a.lane ?? 0) - lat) * LANE_CHANGE_MS;
+      const tgt = laneLat(a.lane ?? 0, e.lanes, e.laneW) + e.latBase;
+      const latV = lat === tgt ? 0 : Math.sign(tgt - lat) * LANE_CHANGE_MS;
       a.bearing = p.bearing + (a.speed > 1 ? (Math.atan2(latV, a.speed) * 180) / Math.PI : 0);
       a.position = shift(p.position, p.bearing, lat);
       a.elevM = p.elevM;

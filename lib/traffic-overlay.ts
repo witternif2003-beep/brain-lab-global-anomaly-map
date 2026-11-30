@@ -1,7 +1,8 @@
 import type { Map as MapLibreMap, Popup } from 'maplibre-gl';
 import { reportGaFeed } from './ga-live-status';
 import { cappedPixelRatio, isTouchDevice, overlayContextAttributes, qualityTouch } from './map/touch-gpu-budget';
-import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_AGENTS_TOUCH_SAFE, MAX_FLOW_EDGES, SLOW_MS, carStatus, haversineM, msToMph, SIM_LANES, TrafficSim, type CarAgent, type LineFlow, type LngLat } from './traffic-sim';
+import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_AGENTS_TOUCH_SAFE, MAX_FLOW_EDGES, SLOW_MS, carStatus, haversineM, msToMph, SIM_LANES, TrafficSim, type CarAgent, type LineFlow, type LineWay, type LngLat } from './traffic-sim';
+import { LOCAL_CLASSES, LOCAL_SIM_MIN_ZOOM, coverGrid, localWays, mostlyCovered } from './traffic-local';
 import { FLOW_COLORS, FLOW_SOURCE_LAYER, TOMTOM_FLOW_DOCS_URL, flowBand } from './ga-traffic-flow/flow';
 import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_FLOW_SOURCE, enableSegmentReadout } from './ga-traffic-flow-layer';
 import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
@@ -103,6 +104,25 @@ export function firstLoadTrigger(sourceIds: readonly string[]): { fire: (e: { so
 /** SIM vehicles run by default; `?traffic=off` turns them off. */
 export function trafficSimEnabled(search: string): boolean {
   return new URLSearchParams(search).get(TRAFFIC_SIM_PARAM) !== 'off';
+}
+
+/** Local-road (primary…minor) polylines with class and OpenMapTiles `oneway` (1, −1 or 0), de-duplicated across tiles. */
+function localRoadLines(map: MapLibreMap): { coords: LngLat[]; cls: string; oneway?: number }[] {
+  if (!map.getSource(ROAD_SOURCE)) return [];
+  const seen = new Set<string>();
+  const out: { coords: LngLat[]; cls: string; oneway?: number }[] = [];
+  const feats = map.querySourceFeatures(ROAD_SOURCE, { sourceLayer: 'transportation', filter: ['in', ['get', 'class'], ['literal', [...LOCAL_CLASSES]]] as never });
+  for (const f of feats) {
+    const g = f.geometry;
+    const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    for (const p of parts) {
+      const key = p.map((c) => `${c[0].toFixed(5)},${c[1].toFixed(5)}`).join(';');
+      if (p.length < 2 || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ coords: p as LngLat[], cls: String(f.properties?.class), oneway: Number(f.properties?.oneway) || 0 });
+    }
+  }
+  return out;
 }
 
 /** Motorway/trunk polylines currently loaded from the OpenFreeMap road tiles, de-duplicated across tiles. */
@@ -280,8 +300,25 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     };
     (window as unknown as { __gaBridges?: typeof bridgeDiag }).__gaBridges = bridgeDiag;
     console.info('[ga-bridges]', JSON.stringify(bridgeDiag));
+    const ways: (LineWay | undefined)[] = lines.map(() => undefined);
+    const flowsAll: (LineFlow | undefined)[] = onFlow ? [...tt.flows] : [];
+    let localLines = 0;
+    if (map.getZoom() >= LOCAL_SIM_MIN_ZOOM) {
+      const grid = coverGrid(lines);
+      for (const r of localRoadLines(map)) {
+        if (mostlyCovered(grid, r.coords)) continue;
+        for (const { dir, way } of localWays(r.cls, r.oneway)) {
+          const b = bridgeLine(bridges, dir > 0 ? r.coords : [...r.coords].reverse(), terrainAt);
+          lines.push(b.coords);
+          elev.push(b.ground.map((g, j) => g + b.offsets[j]));
+          ways.push(way);
+          flowsAll.push(undefined);
+          localLines++;
+        }
+      }
+    }
     cap = capNow();
-    sim = new TrafficSim(lines, cap, elev, onFlow ? tt.flows : undefined);
+    sim = new TrafficSim(lines, cap, elev, onFlow ? flowsAll : undefined, ways);
     byKind = new Map(VEHICLE_KINDS.map((k) => [k, sim.agents.filter((a) => a.kind === k)]));
     simKeys = onFlow ? tt.keys : [];
     closeSelected();
@@ -295,6 +332,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
         (onFlow
           ? `${sim.edges.length} TomTom flow lines in view · road speed = 70 mph (GA Interstate limit) × TomTom speed ratio, 35–200/km by jamFactor · ${SIM_LANES} lanes, IDM following + MOBIL passing · cap ${cap}`
           : `${sim.edges.length} motorway lines in view · 30% of each line jammed (200/km, 15 km/h), rest 35/km at 70 mph · ${SIM_LANES} lanes, IDM following + MOBIL passing · cap ${cap}`) +
+        (localLines ? ` · ${localLines} local-road carriageways (z≥${LOCAL_SIM_MIN_ZOOM}; speeds 25–45 mph by class, ESTIMATED)` : '') +
         ` · ${onBridge.length} lines on ${profiles.length} OSM road-bridge decks (deck height estimated: chord between abutments, ≤ layer × ${BRIDGE_LAYER_M} m over the lowest ground)`,
       updatedAt: new Date().toISOString(),
       sourceUrl: onFlow ? TOMTOM_FLOW_DOCS_URL : 'https://openfreemap.org/',
@@ -341,7 +379,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       night = isNight(new Date(), c.lng, c.lat);
     }
     if (frame % 30 === 0) {
-      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])), night, cap, laneChanging: sim.agents.filter((a) => a.fromLane !== a.lane).length };
+      (window as unknown as { __gaVehicles?: unknown }).__gaVehicles = { sim: Object.fromEntries([...byKind].map(([k, v]) => [k, v.length])), night, cap, edges: sim.edges.length, localEdges: sim.edges.filter((e) => e.local).length, laneChanging: sim.agents.filter((a) => a.fromLane !== a.lane).length };
     }
     const pos = (d: CarAgent): [number, number, number] => [d.position[0], d.position[1], d.elevM + ROAD_CLEARANCE_M];
     const ori = (d: CarAgent): [number, number, number] => [0, -d.bearing, 0];
