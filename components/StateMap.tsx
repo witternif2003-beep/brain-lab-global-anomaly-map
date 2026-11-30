@@ -1,5 +1,6 @@
 'use client';
 import { OUTBOUND_GA_PERSON_TEMPLATES, getInterpolatedArcPoint, VerifiedPersonLeavingGA } from '../lib/telemetry-arcs';
+import { esriFillRequest, registerEsriFill } from '@/lib/map/esri-fill';
 
 // FIPS to state abbreviation lookup table
 const FIPS_TO_ABBR: Record<string, string> = {
@@ -613,7 +614,9 @@ export default function StateMap({
 
     // Initialize MapLibre Map with dark satellite style by default
     maplibregl.setWorkerUrl(`/maplibre-gl-worker.mjs?v=${maplibregl.getVersion()}`);
+    registerEsriFill(maplibregl.addProtocol);
     const map = new maplibregl.Map({
+      transformRequest: esriFillRequest,
       container: containerRef.current,
       style: BASEMAPS.satellite as any,
       bounds: GA_BOUNDS,

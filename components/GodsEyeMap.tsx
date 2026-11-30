@@ -1,5 +1,6 @@
 'use client';
 import { OUTBOUND_GA_PERSON_TEMPLATES, getInterpolatedArcPoint, VerifiedPersonLeavingGA } from '../lib/telemetry-arcs';
+import { esriFillRequest, registerEsriFill } from '@/lib/map/esri-fill';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -1548,7 +1549,9 @@ export default function GodsEyeMap({
     installVramMeter();
     let map: maplibregl.Map;
     try {
+      registerEsriFill(maplibregl.addProtocol);
       map = new maplibregl.Map({
+        transformRequest: esriFillRequest,
       container: containerRef.current,
       style: sharpenBasemap(BASEMAPS.satellite, mapPixelRatio(), gpuCrashCount()) as any,
       projection: { type: 'globe' } as any,

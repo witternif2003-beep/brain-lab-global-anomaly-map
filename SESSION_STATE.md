@@ -190,7 +190,11 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   User 08:41 EST: 'rendering shows at distance not close'. Crash reports 13:36-13:40Z on brain-mopu8quo6: 3 crashes at z15.2-17.5, pitch 81-85, mapTiles 774-908 (mostly ~45 geojson sources), GPU ledger 193-211 MB (0.60-0.66), LiDAR 0.1-1.16M, markers 94.7k. No service worker, so the phone ran the new build.
   Emulation main JS heap after GC at z16.5 p84: 236-261 MB. Worker heaps being measured: /home/ubuntu/gpuprobe/probe_workers3.mjs -> workers3.log (3 maplibre workers, ambient.worker.js, turbopack worker).
   components/AmbientBackground.tsx (app/layout.tsx) runs a full-screen OffscreenCanvas particle animation in public/workers/ambient.worker.js on every page, under the map too.
-  Next: read workers3.log; find the largest non-GPU memory user at street zoom and repair it without removing anything visible.
+  workers3.log: main heap 263 MB; maplibre workers 63+26+22 MB; ambient/turbopack workers ~0. Post-zoom sampled heap: posthog-recorder 16 of 70 MB live allocations. Legend control (lib/ga-live-status.ts) made 2,204 DOM mutations in 10 s (rrweb records each).
+  User 09:23 EST: no crash now, but close view never draws after 5+ min. ROOT CAUSE [A]: Esri World Imagery 404s at z21 in Atlanta (z20 200, z21 404 via curl); MapLibre leaves 404 raster tiles blank; tilted close views ask z21 for nearest ground (probe_near: 48 z21 FAILs). FIX (uncommitted at writing): lib/map/esri-fill.ts `esrifill://` protocol fills missing tiles from nearest ancestor (up to 5 levels), used for sat in GodsEyeMap (3 styles) + StateMap; tests/map/esri-fill.test.ts.
+  Esri's z21 404 has no CORS header, so fetch() throws instead of returning 404; esri-fill treats a failed own-tile fetch as missing. Wired via transformRequest: esriFillRequest (style URLs unchanged; labels-honesty test forbids deleting God's Eye lines).
+  Probe (/home/ubuntu/gpuprobe/probe_fill_dbg.mjs, Atlanta z17.5 p81, phone emulation) at 150 s: prod sat z21 errored 48/48; local build z21 loaded 31, loading 17, errored 0, 0 map errors.
+  Next: deploy, re-probe prod, ask user to retest close view on iPhone.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
