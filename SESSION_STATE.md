@@ -182,7 +182,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   New build probe z19 JS heap 319-422 MB (old+PostHog 490-545, old no-PostHog 193-240), no #418/NaN errors.
   User iPhone 12:24-12:39Z (session 01a22c6a) on new build still reloaded 5x, incl. one at ~z13 about 70 s after load; Esri z20/z21 'Load failed' at 12:32:15.
   Added flight recorder (289cf88, deployed brain-ol412ke31): lib/map/flight-recorder.ts writes memory samples every 5 s to localStorage 'ga-flight'; next load sends PostHog 'godseye_crash' with last 12 samples; 'godseye_memory' every 60 s.
-  Next: user reproduces; query PostHog events godseye_crash/godseye_memory (HogQL) to find what grows before the crash, then repair it.
+  iPhone godseye_crash reports (13:55-14:05 local): 4 crashes, all z17.1-17.8 pitch 77-85, GPU ledger 222-254 MB (0.69-0.79 of 320 MB latched target), deck markers ~94,700 every time, LiDAR 0.16-1.0M points; one crash after 3+ min stationary (steady state then spike).
+  Emulation heap after GC at z17.8 p80 (n=1 each): base 200 MB, no-LiDAR 253-258, no-PostHog 209-220, no-markers 178-188 (buffers 39-55 vs 62-88 MB).
+  Repairs a4294df (deployed brain-huev4bti1): markers >1 view-width off screen culled from deck buffers at z>=15 (lib/ga-deck-overlay.ts MARKER_CULL_*); map constructor failure (no WebGL2) shows 'Reload map' box instead of Next error page; flight-recorder tile counts via getIds().
+  Next: check heap-culled.log; user re-test; read new godseye_crash events.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
