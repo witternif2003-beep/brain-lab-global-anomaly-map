@@ -167,7 +167,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Done: tsc 0; npm test 540/540 (before repair); build 0. Live sweep: /godseye-telemetry 200, /api/health HEALTHY, 22 API routes 200 (400s only where required params missing; ga-lidar node 200 23,760 B; ga-camera view 18549 200 PNG), 25/26 ga-live-markers layers 200. streamgauges 502 (USGS NWIS IV 14.7 s vs 15 s timeout).
   Repair (only add): streamgauges primary = USGS Water Data OGC API latest-continuous (0.3 s, 388 series) + monitoring-locations names (ST), NWIS IV kept as fallback; parseUsgsOgcLatest in lib/ga-live-markers/parse.ts; tests/usgs-ogc-gauges.test.ts.
   Known, not a code fault: 511GA official camera feed needs GA511_API_KEY (unset); public ArcGIS copy serves 3,938 cameras. APD /api/ga-telemetry/recent latestReport 2026-06-02 (source not updated).
-  Next: 1) full test+build, local streamgauges check; 2) commit, push, deploy, verify live; 3) testing agent: zoom 3-18 render sweep on live /godseye-telemetry with recording.
+  Repairs 2-3 (5383eff, deployed): LiDAR EPT hierarchy fetches capped at 6 concurrent (z12 had 1,119 at once -> 1,120 ERR_INSUFFICIENT_RESOURCES); ga-precip client retries once after 15 s. tsc 0, 541/541, build 0. Live streamgauges 200, 352 markers.
+  Zoom sweep (live, Chromium+SwiftShader 800x600 DPR1, Atlanta, /home/ubuntu/sweep/run.log): z3-18 + z22 canvas nonblank (39-578 colours), 0 MapLibre errors z3-18, 0 LiDAR errors; tiles ready 7-328 s; map.loaded() never true. __gaVehicleProof submitted==simulated every kind at z16/17/18/22.
+  Open: z22 6 ArcGIS World_Imagery z21 tiles 404 (parent tile overscaled, still drawn); React #418 hydration text mismatch on prod (not reproduced in dev, culprit unknown); dev-only 'transferred control to offscreen' getContext error (likely StrictMode double-mount); tilted bridge view (z16 pitch 60) hung >20 min in SwiftShader, untested.
+  Next: find #418 culprit (time/locale text rendered on server); decide imagery maxzoom (20 vs 21); bridge tilt + iPhone check by user.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
