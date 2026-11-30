@@ -155,6 +155,13 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Local phone-sized Chromium (SwiftShader), night: downtown Atlanta z16 car 956/956 submitted, 58 in view, 61 picked; bus 9/9; truck 36/36 (5 in view, 6 picked); semi 78/78 (7/7); carried 1079 across a rebuild; GDOT-1181 z16 174/174 submitted; 0 page errors. Third location (z17) timed out (exit 124).
   Next: user iPhone recheck at night.
 
+- [ ] 0w. User 2026-11-30 03:10 "npx -y @posthog/wizard@latest", project 778087; 03:30 "don't deploy just scan" (privacy review, security scan, wizard doctor).
+  Done (local, uncommitted, NOT deployed): wizard v3.0.0 interactive needs browser OAuth; `--ci` refused ("CI mode is not supported in published builds"); `doctor` also needs OAuth. Manual install per posthog.com/docs/libraries/next-js: posthog-js ^1.456.0 + instrumentation-client.ts (inits only if NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN set). tsc 0; npm test 540/540; build exit 0. Vercel env NEXT_PUBLIC_POSTHOG_HOST added (prod+preview); token NOT added.
+  Scan: PostHog health_issues API -> 1 warning authorized_urls. Project settings: replay, console-log capture, heatmaps, autocapture on; anonymize_ips false. npm audit 47 (2 critical, 29 high); next 16.3.6 advisories fixed after 16.4.4. Reports in /home/ubuntu/reports (outside repo).
+  03:38 "Show user data": PostHog API 2026-11-30 -> 0 events, 0 persons, 0 recordings, ingested_event false (SDK never deployed).
+  03:40 user: "Deploy but show nothing ... just run visitor data PostHog" -> NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN added to Vercel prod+preview (--type config); project settings unchanged; next NOT upgraded (not approved).
+  Next: verify live bundle contains PostHog init and a test visit appears in project 778087.
+
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
 `git push origin HEAD:devin/1790587184-jurisdiction-cards` (plain `git push origin HEAD` misses the PR). Commits e3580be..2c5b844 reached the PR branch only on 2026-11-24.
