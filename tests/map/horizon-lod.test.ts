@@ -3,17 +3,16 @@ import assert from "node:assert/strict";
 import { horizonLod, MAPLIBRE_DEFAULT_LOD } from "../../lib/map/horizon-lod";
 import { skyFor } from "../../lib/ga-sky";
 
-test("horizonLod keeps distant tiles closer to the centre zoom than MapLibre's default", () => {
-  for (const touch of [true, false]) {
-    const l = horizonLod(touch);
-    assert.ok(l.levels < MAPLIBRE_DEFAULT_LOD.levels);
-    assert.ok(l.ratio > MAPLIBRE_DEFAULT_LOD.ratio);
-  }
-  assert.ok(horizonLod(false).levels < horizonLod(true).levels, "desktop sharper than phone");
+test("horizonLod: desktop keeps distant tiles sharp, phones load fewer tiles than MapLibre's default", () => {
+  const d = horizonLod(false);
+  assert.ok(d.levels < MAPLIBRE_DEFAULT_LOD.levels && d.ratio > MAPLIBRE_DEFAULT_LOD.ratio);
+  const p = horizonLod(true);
+  assert.ok(p.levels >= MAPLIBRE_DEFAULT_LOD.levels && p.ratio < MAPLIBRE_DEFAULT_LOD.ratio);
 });
 
-test("horizonLod falls back to MapLibre's default after a GPU crash", () => {
-  assert.deepEqual(horizonLod(true, 1), { ...MAPLIBRE_DEFAULT_LOD });
+test("horizonLod steps down after a GPU crash", () => {
+  assert.deepEqual(horizonLod(false, 1), { ...MAPLIBRE_DEFAULT_LOD });
+  assert.ok(horizonLod(true, 1).ratio < horizonLod(true).ratio);
 });
 
 test("sky keeps fog at the horizon and atmosphere at maximum", () => {

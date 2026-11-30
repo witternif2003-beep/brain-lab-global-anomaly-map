@@ -6,13 +6,17 @@ export const MAPLIBRE_DEFAULT_LOD = { levels: 9.314, ratio: 3 } as const;
 export interface HorizonLod { levels: number; ratio: number }
 
 /**
- * Tile LOD for pitched views. Fewer zoom levels on screen keeps distant tiles closer to the centre zoom; the higher tile-count ratio
- * lets MapLibre load the extra tiles that needs instead of lowering every tile's zoom. Phones get a smaller step than desktops
- * (more tiles = more drape textures in GPU memory), and after a recent GPU crash MapLibre's default is used.
+ * Tile LOD for pitched views. Desktops keep distant tiles close to the centre zoom (sharper horizon, more tiles). Phones load fewer
+ * tiles than MapLibre's default: an iPhone crashed at z16.5, pitch 84 with 956 tiles in view (Nov 2026 crash reports), and a phone
+ * using the old sharper setting had 11,496 in view. After a recent crash phones step down once more.
  */
+export const PHONE_LOD: HorizonLod = { levels: MAPLIBRE_DEFAULT_LOD.levels, ratio: 2 };
+export const PHONE_CRASH_LOD: HorizonLod = { levels: MAPLIBRE_DEFAULT_LOD.levels, ratio: 1.5 };
+
 export function horizonLod(touch: boolean, crashes = 0): HorizonLod {
+  if (touch) return { ...(crashes > 0 ? PHONE_CRASH_LOD : PHONE_LOD) };
   if (crashes > 0) return { ...MAPLIBRE_DEFAULT_LOD };
-  return touch ? { levels: 5, ratio: 5 } : { levels: 3, ratio: 8 };
+  return { levels: 3, ratio: 8 };
 }
 
 /** Applies the LOD to every source now and to sources added later (style swaps, toggled layers). Returns an unsubscribe. */

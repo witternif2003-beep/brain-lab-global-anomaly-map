@@ -848,7 +848,8 @@ export default function GodsEyeMap({
   // Layer stack constructor
   const addMapLayers = useCallback((map: maplibregl.Map) => {
     const patternScale = Math.min(3, Math.ceil(window.devicePixelRatio || 1));
-    addTerrainHillshade(map, TERRAIN_DEM, isTouchDevice());
+    // Memory cap: phones shade from z15 elevation tiles (the 1 m pyramid put 922 hillshade tiles in view at pitch 84).
+    addTerrainHillshade(map, TERRAIN_DEM, isTouchHardware());
     addTerminatorLayers(map);
 
     if (!map.getSource('ofm-buildings')) {
@@ -1652,7 +1653,7 @@ export default function GodsEyeMap({
     map.once('remove', installDrapeGuard(map, window.location.search));
     map.once('remove', installDrapeStack(map, window.location.search));
     map.once('remove', watchNaipHealth(map));
-    map.once('remove', applyHorizonLod(map, horizonLod(isTouchDevice(), gpuCrashCount())));
+    map.once('remove', applyHorizonLod(map, horizonLod(isTouchHardware(), rawGpuCrashCount())));
     if (isTouchDevice()) capTileTexturePool(map);
     if (isTouchHardware() && !isTouchDevice()) capTileTexturePool(map);
     map.once('remove', startGpuLedger(map, mapPixelRatio));

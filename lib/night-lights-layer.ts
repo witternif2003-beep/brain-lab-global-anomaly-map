@@ -11,6 +11,8 @@ interface NightOverlay {
   mode: NightMaskMode;
   upstream: string;
   maxzoom: number;
+  /** Zoom from which the layer is fully transparent; the layer stops there so its tiles aren't fetched and masked for nothing. */
+  hiddenFrom?: number;
   attribution: string;
   paint: RasterLayerSpecification['paint'];
 }
@@ -23,6 +25,7 @@ export const NIGHT_OVERLAYS: NightOverlay[] = [
     upstream: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
     maxzoom: 8,
     attribution: 'City lights: NASA Black Marble 2016 (VIIRS, GIBS)',
+    hiddenFrom: 14,
     paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 7, 1, 10, 0.5, 12, 0.15, 14, 0] },
   },
   {
@@ -30,6 +33,7 @@ export const NIGHT_OVERLAYS: NightOverlay[] = [
     mode: 'overlay',
     upstream: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
     maxzoom: 19,
+    hiddenFrom: 15,
     attribution: 'Night roads: Esri, HERE, Garmin, © OpenStreetMap contributors',
     paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0.65, 15, 0], 'raster-brightness-max': 0.8 },
   },
@@ -108,7 +112,7 @@ export function addNightOverlays(map: MapLibreMap, aboveLayer: string): void {
     if (!map.getSource(id)) {
       map.addSource(id, { type: 'raster', tiles: [tileUrl(o, bucket)], tileSize: 256, maxzoom: o.maxzoom, attribution: o.attribution });
     }
-    if (!map.getLayer(id)) map.addLayer({ id, type: 'raster', source: id, paint: o.paint }, nextId);
+    if (!map.getLayer(id)) map.addLayer({ id, type: 'raster', source: id, paint: o.paint, ...(o.hiddenFrom ? { maxzoom: o.hiddenFrom } : {}) }, nextId);
   }
   if (bound.has(map)) return;
   bound.add(map);
