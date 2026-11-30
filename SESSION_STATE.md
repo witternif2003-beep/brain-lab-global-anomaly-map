@@ -187,7 +187,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Repairs a4294df (deployed brain-huev4bti1): markers >1 view-width off screen culled from deck buffers at z>=15 (lib/ga-deck-overlay.ts MARKER_CULL_*); map constructor failure (no WebGL2) shows 'Reload map' box instead of Next error page; flight-recorder tile counts via getIds().
   13:16Z crash report: z16.54 pitch 84, mapTiles 956 (all sources), LiDAR 964k, markers 94.7k. Emulation at same view with old phone LOD {5,5}: 11,496 tiles in view (sat 3,449; night-roads/places 936 each; hillshade 922; ~45 geojson sources x 130).
   User chose (08:27 EST) to keep phone horizon LOD {9.314, 2} (1.5 after crash) and hillshade z15 cap on all touch hardware (3df6af7), plus daylight night tiles as 1x1 transparent (0605295). Deployed brain-mopu8quo6. 545/545 tests.
-  Next: read new godseye_crash events after user's re-test.
+  User 08:41 EST: 'rendering shows at distance not close'. Crash reports 13:36-13:40Z on brain-mopu8quo6: 3 crashes at z15.2-17.5, pitch 81-85, mapTiles 774-908 (mostly ~45 geojson sources), GPU ledger 193-211 MB (0.60-0.66), LiDAR 0.1-1.16M, markers 94.7k. No service worker, so the phone ran the new build.
+  Emulation main JS heap after GC at z16.5 p84: 236-261 MB. Worker heaps being measured: /home/ubuntu/gpuprobe/probe_workers3.mjs -> workers3.log (3 maplibre workers, ambient.worker.js, turbopack worker).
+  components/AmbientBackground.tsx (app/layout.tsx) runs a full-screen OffscreenCanvas particle animation in public/workers/ambient.worker.js on every page, under the map too.
+  Next: read workers3.log; find the largest non-GPU memory user at street zoom and repair it without removing anything visible.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
