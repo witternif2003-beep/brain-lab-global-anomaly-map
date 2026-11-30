@@ -194,7 +194,8 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   User 09:23 EST: no crash now, but close view never draws after 5+ min. ROOT CAUSE [A]: Esri World Imagery 404s at z21 in Atlanta (z20 200, z21 404 via curl); MapLibre leaves 404 raster tiles blank; tilted close views ask z21 for nearest ground (probe_near: 48 z21 FAILs). FIX (uncommitted at writing): lib/map/esri-fill.ts `esrifill://` protocol fills missing tiles from nearest ancestor (up to 5 levels), used for sat in GodsEyeMap (3 styles) + StateMap; tests/map/esri-fill.test.ts.
   Esri's z21 404 has no CORS header, so fetch() throws instead of returning 404; esri-fill treats a failed own-tile fetch as missing. Wired via transformRequest: esriFillRequest (style URLs unchanged; labels-honesty test forbids deleting God's Eye lines).
   Probe (/home/ubuntu/gpuprobe/probe_fill_dbg.mjs, Atlanta z17.5 p81, phone emulation) at 150 s: prod sat z21 errored 48/48; local build z21 loaded 31, loading 17, errored 0, 0 map errors.
-  Next: deploy, re-probe prod, ask user to retest close view on iPhone.
+  DEPLOYED fd1f1db (brain-o9ao9ixr2). Prod re-probe 150 s: z21 loaded 27, loading 21, errored 0, 0 map errors. Pages/health/visitors 200.
+  Next: user retests close view on iPhone; check godseye_crash/godseye_memory events after.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
