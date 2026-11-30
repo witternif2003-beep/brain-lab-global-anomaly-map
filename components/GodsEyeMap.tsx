@@ -61,6 +61,7 @@ import { staticRender } from '../lib/static-render';
 import { GA_1M_TERRAIN_ATTRIBUTION, GA_1M_TERRAIN_MAXZOOM, OPENFREEMAP_PLANET, ga1mTerrainTiles } from '../lib/lidar-globe-sources';
 import { CreditsControl } from '../lib/map/credits-control';
 import { gpuCrashCount as rawGpuCrashCount, noteContextLost } from '../lib/map/crash-guard';
+import { startFlightRecorder } from '../lib/map/flight-recorder';
 import { qualityCrashes, safeQualityRequested } from '../lib/map/touch-gpu-budget';
 import { engageQualityLatch } from '../lib/map/touch-gpu-budget';
 import { markerPixelRatio } from '../lib/map/touch-gpu-budget';
@@ -1639,6 +1640,7 @@ export default function GodsEyeMap({
     if (isTouchDevice()) capTileTexturePool(map);
     if (isTouchHardware() && !isTouchDevice()) capTileTexturePool(map);
     map.once('remove', startGpuLedger(map, mapPixelRatio));
+    map.once('remove', startFlightRecorder(map));
     const gpu = { contextLost: 0, contextRestored: 0 };
     (window as unknown as { __gaGpu?: typeof gpu }).__gaGpu = gpu;
     let restoreTimer: ReturnType<typeof setTimeout> | undefined;
