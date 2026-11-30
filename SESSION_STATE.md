@@ -185,7 +185,9 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   iPhone godseye_crash reports (13:55-14:05 local): 4 crashes, all z17.1-17.8 pitch 77-85, GPU ledger 222-254 MB (0.69-0.79 of 320 MB latched target), deck markers ~94,700 every time, LiDAR 0.16-1.0M points; one crash after 3+ min stationary (steady state then spike).
   Emulation heap after GC at z17.8 p80 (n=1 each): base 200 MB, no-LiDAR 253-258, no-PostHog 209-220, no-markers 178-188 (buffers 39-55 vs 62-88 MB).
   Repairs a4294df (deployed brain-huev4bti1): markers >1 view-width off screen culled from deck buffers at z>=15 (lib/ga-deck-overlay.ts MARKER_CULL_*); map constructor failure (no WebGL2) shows 'Reload map' box instead of Next error page; flight-recorder tile counts via getIds().
-  Next: check heap-culled.log; user re-test; read new godseye_crash events.
+  13:16Z crash report: z16.54 pitch 84, mapTiles 956 (all sources), LiDAR 964k, markers 94.7k. Emulation at same view with old phone LOD {5,5}: 11,496 tiles in view (sat 3,449; night-roads/places 936 each; hillshade 922; ~45 geojson sources x 130).
+  User chose (08:27 EST) to keep phone horizon LOD {9.314, 2} (1.5 after crash) and hillshade z15 cap on all touch hardware (3df6af7), plus daylight night tiles as 1x1 transparent (0605295). Deployed brain-mopu8quo6. 545/545 tests.
+  Next: read new godseye_crash events after user's re-test.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
