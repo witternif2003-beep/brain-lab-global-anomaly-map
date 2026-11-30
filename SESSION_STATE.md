@@ -179,7 +179,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Sweep video ffmpeg: 0 black frames, 392 freezes >=5 s (sweep waits), YAVG in /home/ubuntu/sweep/frames.
   Done (41d13bf, deployed brain-dgbf7i9ql): tile-cache cap on all touch hardware (GodsEyeMap maxTileCache*); PostHog replay network log keeps only same-origin /api + page load (instrumentation-client keepInReplay); LiDAR node fixed boundingSphere (NaN); UCR ageDays after hydration (#418); visitor tally panel (components/VisitorTally.tsx, /api/visitors, Vercel env POSTHOG_PERSONAL_API_KEY sensitive). 543/543 tests, build 0.
   Probe (iPhone emulation 440x752 DPR3, SwiftShader, /home/ubuntu/gpuprobe/probe_street*.mjs, probe_ab.mjs, probe_new.mjs): old prod z17-20 ledger 357-401 MB of 512, JS heap 315-545 MB; no-PostHog z17 JS 239-333 MB. Crash not reproduced on VM; fix unverified on iPhone.
-  Next: compare new-prod.log vs street-prod.log; user iPhone check below 1,000 ft; then check PostHog replays for reloads.
+  New build probe z19 JS heap 319-422 MB (old+PostHog 490-545, old no-PostHog 193-240), no #418/NaN errors.
+  User iPhone 12:24-12:39Z (session 01a22c6a) on new build still reloaded 5x, incl. one at ~z13 about 70 s after load; Esri z20/z21 'Load failed' at 12:32:15.
+  Added flight recorder (289cf88, deployed brain-ol412ke31): lib/map/flight-recorder.ts writes memory samples every 5 s to localStorage 'ga-flight'; next load sends PostHog 'godseye_crash' with last 12 samples; 'godseye_memory' every 60 s.
+  Next: user reproduces; query PostHog events godseye_crash/godseye_memory (HogQL) to find what grows before the crash, then repair it.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
