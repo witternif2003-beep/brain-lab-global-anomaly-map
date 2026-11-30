@@ -2,6 +2,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import posthog from 'posthog-js';
 import { qualityLatchEngaged } from './touch-gpu-budget';
 import { recordLidarCrash } from './lidar-crash-cap';
+import { recordGpuCrash } from './gpu-crash-target';
 
 /**
  * Crash flight recorder: iOS Safari kills a tab that runs out of memory without any JavaScript event, so the map writes a small
@@ -94,7 +95,10 @@ export function startFlightRecorder(map: MapLibreMap): () => void {
   if (crashed) {
     const last = crashed.at(-1)!;
     capture('godseye_crash', { ...last, samples: crashed, secondsBeforeReload: Math.round((Date.now() - last.t) / 1000) });
-    if (navigator.maxTouchPoints > 0) recordLidarCrash(last.lidarPoints);
+    if (navigator.maxTouchPoints > 0) {
+      recordLidarCrash(last.lidarPoints);
+      recordGpuCrash(last.gpuMB);
+    }
   }
   let ring: FlightRing = { clean: false, samples: [] };
   let lastEvent = 0;

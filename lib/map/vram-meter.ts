@@ -3,6 +3,8 @@
  * byte count per buffer, texture and renderbuffer (freed on delete). Browsers expose no GPU memory API, so this
  * counts what the page asked the driver to allocate; drivers may pad or compress, so it is an estimate.
  */
+import { installSurfaceMeter } from './surface-meter';
+
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
 type Res = WebGLBuffer | WebGLTexture | WebGLRenderbuffer;
 
@@ -142,6 +144,7 @@ function patch(proto: object): void {
 export function installVramMeter(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
+  installSurfaceMeter();
   if (typeof WebGLRenderingContext !== 'undefined') patch(WebGLRenderingContext.prototype);
   if (typeof WebGL2RenderingContext !== 'undefined') patch(WebGL2RenderingContext.prototype);
   window.__gaVram = vramSnapshot;

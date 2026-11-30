@@ -38,6 +38,7 @@ import { GpuPassTimer } from './ga-lidar/gpu-timer';
 import { lidarBudget, qualityCrashes, qualityTouch, safeQualityRequested } from './map/touch-gpu-budget';
 import { gpuCrashCount, gpuSafeMode } from './map/crash-guard';
 import { lidarCrashCap } from './map/lidar-crash-cap';
+import { withGpuCrashTarget } from './map/gpu-crash-target';
 import { drawingBufferBytes, LIDAR_BYTES_PER_POINT, LIDAR_MIN_POINTS, lidarBytesPerPoint, lidarPointBudget, vramTargetBytes } from './map/vram-budget';
 import { vramMeterInstalled, vramSnapshot } from './map/vram-meter';
 import { lidarSliceCeiling } from './map/gpu-ledger';
@@ -426,7 +427,7 @@ export class GaLidar3DLayer implements CustomLayerInterface {
   }
 
   private vramTarget(): number {
-    return vramTargetBytes(qualityTouch(), (safeQualityRequested() && gpuSafeMode()));
+    return withGpuCrashTarget(vramTargetBytes(qualityTouch(), (safeQualityRequested() && gpuSafeMode())), navigator.maxTouchPoints > 0);
   }
 
   /** LiDAR point budget: the 20,000,000 ceiling (capped at the ledger's LiDAR share, counting the JavaScript copy phones also hold), lowered to what fits in the GPU-memory target next to everything else on the map. */
