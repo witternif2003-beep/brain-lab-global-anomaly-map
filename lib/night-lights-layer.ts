@@ -1,5 +1,5 @@
 import { addProtocol, type Map as MapLibreMap, type RasterLayerSpecification, type RasterTileSource } from 'maplibre-gl';
-import { maskTileToNight, type NightMaskMode } from './terminator/night-mask';
+import { maskTileToNight, tileFullyDay, type NightMaskMode } from './terminator/night-mask';
 import { subsolarPoint } from './terminator/solar';
 
 const PROTOCOL = 'nightmask';
@@ -81,6 +81,9 @@ function register(): void {
     const o = m && byId.get(m[1]);
     if (!m || !o) throw new Error(`bad night tile ${params.url}`);
     const [z, x, y, bucket] = [m[2], m[3], m[4], m[5]].map(Number);
+    const sun = subsolarPoint(new Date(bucket * BUCKET_MS + BUCKET_MS / 2));
+    // A tile wholly in daylight would be masked to fully transparent anyway: hand back 1x1 transparent pixel instead of a 256x256 image (same look, ~1/65,000 of the memory, no download).
+    if (tileFullyDay(z, x, y, sun)) return { data: await createImageBitmap(new ImageData(1, 1)) };
     const url = o.upstream.replace('{z}', String(z)).replace('{y}', String(y)).replace('{x}', String(x));
     const blob = await fetchUpstream(url);
     abortController.signal.throwIfAborted();
@@ -94,7 +97,7 @@ function register(): void {
     ctx.drawImage(bmp, 0, 0);
     bmp.close();
     const img = ctx.getImageData(0, 0, size, size);
-    maskTileToNight(img.data, size, z, x, y, subsolarPoint(new Date(bucket * BUCKET_MS + BUCKET_MS / 2)), o.mode);
+    maskTileToNight(img.data, size, z, x, y, sun, o.mode);
     ctx.putImageData(img, 0, 0);
     return { data: await createImageBitmap(canvas) };
   });

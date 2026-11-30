@@ -55,3 +55,25 @@ export function maskTileToNight(
     }
   }
 }
+
+/** Sun-altitude sine margin (about 0.6°) so a tile counts as daylight only when every pixel is clearly above the shade's top edge. */
+const DAY_MARGIN = 0.01;
+
+/**
+ * True when `maskTileToNight` would make every pixel of tile z/x/y transparent (the whole tile is in daylight). Samples a grid over
+ * the tile including its edges; the sun-altitude field is smooth, and the margin covers the gaps between samples.
+ */
+export function tileFullyDay(z: number, x: number, y: number, sun: SubsolarPoint, steps = z < 6 ? 32 : 8): boolean {
+  const n = 2 ** z;
+  const sd = Math.sin(sun.declinationDeg * DEG);
+  const cd = Math.cos(sun.declinationDeg * DEG);
+  const top = Math.sin(SHADE_EDGES[0] * DEG) + DAY_MARGIN;
+  for (let j = 0; j <= steps; j++) {
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + j / steps)) / n)));
+    for (let i = 0; i <= steps; i++) {
+      const lng = ((x + i / steps) / n) * 360 - 180;
+      if (Math.sin(lat) * sd + Math.cos(lat) * cd * Math.cos((lng - sun.longitudeDeg) * DEG) < top) return false;
+    }
+  }
+  return true;
+}
