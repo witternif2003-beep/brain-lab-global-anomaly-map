@@ -52,7 +52,8 @@ type W = Window & {
   __gaLidar?: { pointsDrawn?: number };
   __gaDeck?: { counts?: Record<string, number> };
 };
-type TM = { _tiles?: Record<string, unknown> };
+type TM = { getIds?: () => string[]; _tiles?: Record<string, unknown> };
+const tileCount = (m: TM): number => m.getIds?.().length ?? Object.keys(m._tiles ?? {}).length;
 
 function sample(map: MapLibreMap): FlightSample {
   const w = window as W;
@@ -69,8 +70,8 @@ function sample(map: MapLibreMap): FlightSample {
     gpuRatio: st ? Math.round(st.ratio * 100) / 100 : null,
     lidarPoints: w.__gaLidar?.pointsDrawn ?? null,
     deckMarkers: counts ? Object.values(counts).reduce((a, b) => a + (b || 0), 0) : null,
-    mapTiles: Object.values(managers).reduce((a, m) => a + Object.keys(m._tiles ?? {}).length, 0),
-    terrainTiles: terrain?.tileManager ? Object.keys(terrain.tileManager._tiles ?? {}).length : null,
+    mapTiles: Object.values(managers).reduce((a, m) => a + tileCount(m), 0),
+    terrainTiles: terrain?.tileManager ? tileCount(terrain.tileManager) : null,
     heapMB: heap ? Math.round(heap / 1_048_576) : null,
     latched: qualityLatchEngaged(),
   };

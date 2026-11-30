@@ -1545,7 +1545,9 @@ export default function GodsEyeMap({
 
     if (rawGpuCrashCount() > 0) engageQualityLatch('restarted after a recent crash or GPU context loss');
     installVramMeter();
-    const map = new maplibregl.Map({
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
       container: containerRef.current,
       style: sharpenBasemap(BASEMAPS.satellite, mapPixelRatio(), gpuCrashCount()) as any,
       projection: { type: 'globe' } as any,
@@ -1570,6 +1572,20 @@ export default function GodsEyeMap({
       touchPitch: true,
       cooperativeGestures: false,
     } as any);
+    } catch (err) {
+      // No WebGL2 (or iOS refusing a new GPU context right after a crash): keep the rest of the page instead of the Next.js error screen.
+      console.error('[GodsEyeMap] map could not start:', err);
+      const box = document.createElement('div');
+      box.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:100%;color:#cbd5e1;font:12px monospace;text-align:center;padding:16px';
+      box.textContent = `3D map could not start: ${err instanceof Error ? err.message.split('.')[0] : String(err)}.`;
+      const retry = document.createElement('button');
+      retry.textContent = 'Reload map';
+      retry.style.cssText = 'border:1px solid #38bdf8;border-radius:8px;padding:4px 10px;color:#38bdf8';
+      retry.onclick = () => window.location.reload();
+      box.appendChild(retry);
+      containerRef.current.appendChild(box);
+      return;
+    }
 
     let dprMedia: MediaQueryList | null = null;
     const onDprChange = () => {

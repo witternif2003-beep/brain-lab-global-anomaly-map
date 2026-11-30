@@ -75,7 +75,7 @@ type DeckSnapshot = {
   counts: Record<GroupKey, number>;
   labelsShown: number | null;
   /** Marker declutter: markers drawn and hidden in view after the last pass, and how long it took. */
-  markers: { shown: number; hidden: number; ms: number } | null;
+  markers: { shown: number; hidden: number; culled?: number; ms: number } | null;
   pulse: { radiusScale: number; opacity: number };
   ground: { terrain: boolean; version: number; anchored: number };
   clouds: number;
@@ -133,7 +133,7 @@ interface DeckState {
   /** Markers kept by the last `declutterGroups` pass; null shows every marker (`?declutter=0`). */
   markerShown: Set<GaDeckItem> | null;
   markerVersion: number;
-  markerStats: { shown: number; hidden: number; ms: number } | null;
+  markerStats: { shown: number; hidden: number; culled?: number; ms: number } | null;
   /** Terrain elevation (m, exaggerated as drawn) per coordinate; cleared when DEM tiles change. */
   ground: Map<string, number>;
   groundVersion: number;
@@ -627,6 +627,10 @@ function declutterLabels(state: DeckState): void {
   state.labelVersion++;
 }
 
+/** From this zoom (street level, Nov 2026 iPhone crashes at z17.8 with ~95,000 markers uploaded) far off-screen markers are left out of the GPU buffers. */
+export const MARKER_CULL_FROM_ZOOM = 15;
+/** View-widths kept on each side of the screen while culling. */
+export const MARKER_CULL_PAD_SPANS = 1;
 /** Live aircraft are never hidden by the declutter pass; they still hide lower markers under them. */
 const DECLUTTER_KEEP: ReadonlySet<GroupKey> = new Set(['aircraft']);
 const declutterOff = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('declutter') === '0';
@@ -648,6 +652,12 @@ function declutterGroups(state: DeckState): void {
   const padLng = (b.getEast() - b.getWest()) * 0.1;
   const padLat = (b.getNorth() - b.getSouth()) * 0.1;
   const [west, east, south, north] = [b.getWest() - padLng, b.getEast() + padLng, b.getSouth() - padLat, b.getNorth() + padLat];
+  // Street zoom: markers more than one view-width away are off screen, so they stay out of the GPU buffers until a pan brings them near.
+  const cull = map.getZoom() >= MARKER_CULL_FROM_ZOOM;
+  const spanLng = (b.getEast() - b.getWest()) * MARKER_CULL_PAD_SPANS;
+  const spanLat = (b.getNorth() - b.getSouth()) * MARKER_CULL_PAD_SPANS;
+  const far = (lng: number, lat: number) => cull && (lng < b.getWest() - spanLng || lng > b.getEast() + spanLng || lat < b.getSouth() - spanLat || lat > b.getNorth() + spanLat);
+  let culled = 0;
   const shown = new Set<GaDeckItem>();
   const candidates: DeclutterCandidate<GaDeckItem>[] = [];
   const entries = [...state.groups.entries()].sort((a, b2) => (DECLUTTER_KEEP.has(b2[0]) ? 1 : 0) - (DECLUTTER_KEEP.has(a[0]) ? 1 : 0) || b2[1].z - a[1].z);
@@ -656,7 +666,8 @@ function declutterGroups(state: DeckState): void {
     for (const item of group.items) {
       const [lng, lat] = item.coord;
       if (item.model?.always || lng < west || lng > east || lat < south || lat > north) {
-        shown.add(item);
+        if (!keep && !item.model?.always && far(lng, lat)) culled++;
+        else shown.add(item);
         continue;
       }
       const p = map.project(item.coord);
@@ -667,7 +678,7 @@ function declutterGroups(state: DeckState): void {
   const placed = declutterMarkers(candidates);
   for (const item of placed) shown.add(item);
   state.markerShown = shown;
-  state.markerStats = { shown: placed.size, hidden: candidates.length - placed.size, ms: Math.round((performance.now() - t0) * 10) / 10 };
+  state.markerStats = { shown: placed.size, hidden: candidates.length - placed.size, culled, ms: Math.round((performance.now() - t0) * 10) / 10 };
   state.markerVersion++;
 }
 
