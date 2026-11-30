@@ -314,6 +314,38 @@ export function parseUsgsIv(json: { value?: { timeSeries?: UsgsSeries[] } }): Li
   return [...out.values()];
 }
 
+interface UsgsOgcLatestFeature {
+  geometry?: { coordinates?: unknown[] } | null;
+  properties?: { monitoring_location_id?: string; time?: string; value?: string | null; unit_of_measure?: string; approval_status?: string } | null;
+}
+
+/** Latest gage height per site from the USGS Water Data OGC API `latest-continuous` collection; drops series older than maxAgeMs. */
+export function parseUsgsOgcLatest(
+  json: { features?: UsgsOgcLatestFeature[] },
+  names: ReadonlyMap<string, string> = new Map(),
+  now = Date.now(),
+  maxAgeMs = 7 * 86_400_000,
+): LiveMarker[] {
+  const out = new Map<string, LiveMarker>();
+  for (const f of json.features ?? []) {
+    const p = f.properties ?? {};
+    const id = p.monitoring_location_id;
+    const v = num(p.value);
+    const t = p.time ? Date.parse(p.time) : NaN;
+    if (!id || v === null || v <= -999_999 || !Number.isFinite(t) || now - t > maxAgeMs) continue;
+    const site = id.replace(/^USGS-/, "");
+    const [lon, lat] = f.geometry?.coordinates ?? [];
+    const m = marker(num(lon), num(lat), new Date(t).toISOString(), names.get(id) ?? `USGS ${site}`, {
+      site,
+      gageHeightFt: v,
+      unit: p.unit_of_measure ?? "ft",
+      provisional: p.approval_status === "Provisional",
+    });
+    if (m) out.set(site, m);
+  }
+  return [...out.values()];
+}
+
 interface UsgsQuakeFeature {
   geometry?: { coordinates?: unknown[] } | null;
   properties?: { mag?: number | null; place?: string | null; time?: number | null; type?: string | null; url?: string | null; status?: string | null };

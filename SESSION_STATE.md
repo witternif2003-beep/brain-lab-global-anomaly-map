@@ -163,6 +163,12 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Deployed 7caae7e (dpl_442XTp8AtBJ5HAcFgFmZWKWG66sQ, READY). Test visit to / from Chromium: PostHog loaded recorder/dead-clicks/web-vitals from us-assets.i.posthog.com; PostHog API then showed $pageview 1, $pageleave 1, $web_vitals 2, ingested_event true. No visible PostHog UI added.
   [x] 0w done. Next: optional - user picks privacy settings (replay/IP) and Next.js 16.4.6 upgrade.
 
+- [ ] 0x. User 2026-11-30 05:11-05:15: "end to end Gods eye proof grade full battery only repair never remove"; "Scientifically proof all Gods eye map is 100/100 working make all repairs never removing anything"; "proof grade all Gods eye map renders at all zooms".
+  Done: tsc 0; npm test 540/540 (before repair); build 0. Live sweep: /godseye-telemetry 200, /api/health HEALTHY, 22 API routes 200 (400s only where required params missing; ga-lidar node 200 23,760 B; ga-camera view 18549 200 PNG), 25/26 ga-live-markers layers 200. streamgauges 502 (USGS NWIS IV 14.7 s vs 15 s timeout).
+  Repair (only add): streamgauges primary = USGS Water Data OGC API latest-continuous (0.3 s, 388 series) + monitoring-locations names (ST), NWIS IV kept as fallback; parseUsgsOgcLatest in lib/ga-live-markers/parse.ts; tests/usgs-ogc-gauges.test.ts.
+  Known, not a code fault: 511GA official camera feed needs GA511_API_KEY (unset); public ArcGIS copy serves 3,938 cameras. APD /api/ga-telemetry/recent latestReport 2026-06-02 (source not updated).
+  Next: 1) full test+build, local streamgauges check; 2) commit, push, deploy, verify live; 3) testing agent: zoom 3-18 render sweep on live /godseye-telemetry with recording.
+
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
 `git push origin HEAD:devin/1790587184-jurisdiction-cards` (plain `git push origin HEAD` misses the PR). Commits e3580be..2c5b844 reached the PR branch only on 2026-11-24.

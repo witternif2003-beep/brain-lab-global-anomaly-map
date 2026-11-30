@@ -28,6 +28,7 @@ import {
   parseOverpassInfra,
   parseTfrXml,
   parseUsgsIv,
+  parseUsgsOgcLatest,
   parseUsgsQuakes,
   parseHifldCellTowers,
   parseOpenCellidCsv,
@@ -259,6 +260,22 @@ const getJson = async <T,>(url: string, timeoutMs = 15_000): Promise<T> => {
   if (d.error) throw new Error(d.error.message ?? "service error");
   return d;
 };
+
+const USGS_OGC = "https://api.waterdata.usgs.gov/ogcapi/v0/collections";
+const USGS_OGC_LATEST = `${USGS_OGC}/latest-continuous/items?f=json&limit=10000&parameter_code=00065&state_name=Georgia`;
+
+/** Gage heights from the OGC API; site names come from monitoring-locations and fall back to the site number if that call fails. */
+async function usgsOgcGauges(): Promise<LiveMarker[]> {
+  const [latest, sites] = await Promise.all([
+    getJson<Parameters<typeof parseUsgsOgcLatest>[0]>(USGS_OGC_LATEST),
+    getJson<{ features?: { id?: string; properties?: { monitoring_location_name?: string } }[] }>(
+      `${USGS_OGC}/monitoring-locations/items?f=json&limit=10000&state_name=Georgia&site_type_code=ST&properties=monitoring_location_name`,
+    ).catch(() => null),
+  ]);
+  const names = new Map<string, string>();
+  for (const f of sites?.features ?? []) if (f.id && f.properties?.monitoring_location_name) names.set(f.id, f.properties.monitoring_location_name);
+  return parseUsgsOgcLatest(latest, names);
+}
 
 const AUG_HANDLE = "auge911feed.bsky.social";
 const AUG_FEED = `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${AUG_HANDLE}&filter=posts_no_replies&limit=100`;
@@ -672,9 +689,10 @@ const LAYERS: Record<LiveLayer, LayerSpec> = {
   },
   streamgauges: {
     ttlS: 300,
-    source: "USGS stream gauges, latest gage height (NWIS instantaneous values, provisional data)",
-    sourceUrl: "https://waterdata.usgs.gov/ga/nwis/rt",
-    feeds: [{ id: "USGS NWIS IV", url: "https://waterservices.usgs.gov/nwis/iv/?stateCd=GA&parameterCd=00065&siteStatus=active&format=json", load: json((j) => parseUsgsIv(j)) }],
+    source: "USGS stream gauges, latest gage height (USGS Water Data OGC API latest-continuous, provisional data; last 7 days)",
+    sourceUrl: "https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous",
+    feeds: [{ id: "USGS Water Data latest-continuous", url: USGS_OGC_LATEST, markers: usgsOgcGauges }],
+    fallback: [{ id: "USGS NWIS IV", url: "https://waterservices.usgs.gov/nwis/iv/?stateCd=GA&parameterCd=00065&siteStatus=active&format=json", load: json((j) => parseUsgsIv(j)) }],
   },
 };
 
