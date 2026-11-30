@@ -172,6 +172,12 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Open: z22 6 ArcGIS World_Imagery z21 tiles 404 (parent tile overscaled, still drawn); React #418 hydration text mismatch on prod (not reproduced in dev, culprit unknown); dev-only 'transferred control to offscreen' getContext error (likely StrictMode double-mount); tilted bridge view (z16 pitch 60) hung >20 min in SwiftShader, untested.
   Next: find #418 culprit (time/locale text rendered on server); decide imagery maxzoom (20 vs 21); bridge tilt + iPhone check by user.
 
+- [ ] 0y. User 2026-11-30 06:49-06:50: "proof grade entire video frame by frame ... permanently resolve ... crash fix"; "the system is crashing on zoom below 1000ft perminently solve this without removing anything only add or repair".
+  Evidence: PostHog replays (project 778087) of user's iPhone (iOS Yandex/WebKit, 440x956): sessions 01a22be5-2afd-78a6-b571-22311e80d97d (09:59-10:11Z, 7 loads) and 01a22c43-ff3d-769b-bf69-d4fb47ca5385 (11:43-11:46Z, 4 loads); replay dumps + analyzers in /home/ubuntu/sweep/replay (fetch.py, analyze.py, net.py). Page reloads follow Esri z19-z20 tile loads in 5 of 9 reloads; THREE computeBoundingSphere NaN errors at 11:45:39 before a crash; z21 Esri 404s (Load failed) at 11:45:44.
+  Gating: components/GodsEyeMap.tsx:105 isTouchDevice = touch && safeQualityRequested(), so phone tile-cache caps/DPR caps stay off until the ledger latch (70% of target, allocations only).
+  #418 cause: components/GeorgiaUcrStatewide.tsx:34 ageDays uses Date.now() at render; static HTML built with '56 DAYS OLD'.
+  Sweep video ffmpeg: 0 black frames, 392 freezes >=5 s (sweep waits), YAVG in /home/ubuntu/sweep/frames.
+
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
 `git push origin HEAD:devin/1790587184-jurisdiction-cards` (plain `git push origin HEAD` misses the PR). Commits e3580be..2c5b844 reached the PR branch only on 2026-11-24.

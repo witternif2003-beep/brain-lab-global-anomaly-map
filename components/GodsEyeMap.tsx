@@ -1559,8 +1559,9 @@ export default function GodsEyeMap({
       canvasContextAttributes: { antialias: !isTouchDevice() },
       pixelRatio: mapPixelRatio(),
       maxCanvasSize: [lim, lim],
-      maxTileCacheZoomLevels: isTouchDevice() ? TOUCH_TILE_CACHE_ZOOM_LEVELS : 5,
-      maxTileCacheSize: isTouchDevice() ? TOUCH_TILE_CACHE_MAX_TILES : null,
+      // Memory-only: off-screen cached tiles never change what is drawn, so phones always get the cap (not only with ?quality=safe).
+      maxTileCacheZoomLevels: isTouchHardware() ? TOUCH_TILE_CACHE_ZOOM_LEVELS : 5,
+      maxTileCacheSize: isTouchHardware() ? TOUCH_TILE_CACHE_MAX_TILES : null,
       fadeDuration: 0,
       dragRotate: true,
       pitchWithRotate: true,

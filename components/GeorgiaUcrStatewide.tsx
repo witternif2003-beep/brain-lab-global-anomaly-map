@@ -31,7 +31,9 @@ export default function GeorgiaUcrStatewide() {
   const lastYear = years[years.length - 1];
   const prevYear = years[years.length - 2];
   const partial = offenses.find((o) => o.partial)?.partial;
-  const ageDays = Math.floor((Date.now() - Date.parse(summary.generatedAt)) / 86_400_000);
+  // Computed after hydration: the page is prerendered at build time, so a render-time Date.now() made the server text differ (React #418).
+  const [ageDays, setAgeDays] = React.useState(0);
+  React.useEffect(() => setAgeDays(Math.floor((Date.now() - Date.parse(summary.generatedAt)) / 86_400_000)), []);
   const refCov = offenses[0]?.completeYears.find((y) => y.year === lastYear);
   const prevCov = offenses[0]?.completeYears.find((y) => y.year === prevYear);
 

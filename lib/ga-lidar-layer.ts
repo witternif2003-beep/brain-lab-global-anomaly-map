@@ -6,6 +6,7 @@ import {
   Points,
   Scene,
   ShaderMaterial,
+  Sphere,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -478,6 +479,10 @@ export class GaLidar3DLayer implements CustomLayerInterface {
     const material = this.material.clone();
     const s = this.spacingFor(key);
     material.uniforms = { ...this.material.uniforms, uSpacing: { value: s.fine }, uSpacingOwn: { value: s.own }, uQOffset: { value: new Vector3() }, uQScale: { value: new Vector3(1, 1, 1) } };
+    // The released arrays leave three.js nothing to measure, so a lazy computeBoundingSphere() yields NaN (logged on iPhone).
+    // Culling is off; the sphere only feeds three's draw-order sort, so a fixed one at the origin is enough.
+    geometry.boundingSphere = new Sphere(new Vector3(), 1);
+    geometry.computeBoundingSphere = () => {};
     const points = new Points(geometry, material);
     points.frustumCulled = false;
     const node: DrawnNode = { points, data, terrainStale: false, trueColor: false };
