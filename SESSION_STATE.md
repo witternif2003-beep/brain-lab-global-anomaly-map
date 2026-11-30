@@ -198,6 +198,9 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Next: user retests close view on iPhone; check godseye_crash/godseye_memory events after.
   User 10:43 EST: still crashing. PostHog 15:37-15:41Z (session 01a22d19, iOS 26.6 Yandex/WebKit): 4 crashes, reload loop every ~26 s. Crash 1 at z7.17 p60, 395 tiles, GPU ledger 187 MB, LiDAR 0, markers 49k->96.5k in 22 s. Crashes 3-4 at z15.3/16.5: LiDAR rising 138k->1.37M points over 57 s, ledger flat ~195 MB. Research: WebKit bug 300782 (reload loop), MapLibre #7667 (iOS kill), MapLibre #8400 RTT pool fix already in 6.13.
   Fix in progress: lib/map/replay-guard.ts pauses PostHog replay on touch while the map is open (events continue).
+  Deployed 08132e0 (replay pause). Crashes after: 16:01Z z17.6 1,069 tiles LiDAR 168k; 16:15Z z18 LiDAR 2.09M peak. User approved LiDAR crash cap ("Yes", 11:24 EST).
+  Deployed 22f83e5: lib/map/lidar-crash-cap.ts, 75% of crash-time LiDAR (>=500k trigger), ratchets, floor 250k, 24 h, touch only. 556/556 tests, build OK, 3 endpoints 200.
+  Running: replay A/B memory probe (.probe/replay-ab.mjs, untracked; old build wt-old :3124 vs new :3125, n=3 each).
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
