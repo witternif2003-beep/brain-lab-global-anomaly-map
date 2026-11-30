@@ -177,6 +177,9 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Gating: components/GodsEyeMap.tsx:105 isTouchDevice = touch && safeQualityRequested(), so phone tile-cache caps/DPR caps stay off until the ledger latch (70% of target, allocations only).
   #418 cause: components/GeorgiaUcrStatewide.tsx:34 ageDays uses Date.now() at render; static HTML built with '56 DAYS OLD'.
   Sweep video ffmpeg: 0 black frames, 392 freezes >=5 s (sweep waits), YAVG in /home/ubuntu/sweep/frames.
+  Done (41d13bf, deployed brain-dgbf7i9ql): tile-cache cap on all touch hardware (GodsEyeMap maxTileCache*); PostHog replay network log keeps only same-origin /api + page load (instrumentation-client keepInReplay); LiDAR node fixed boundingSphere (NaN); UCR ageDays after hydration (#418); visitor tally panel (components/VisitorTally.tsx, /api/visitors, Vercel env POSTHOG_PERSONAL_API_KEY sensitive). 543/543 tests, build 0.
+  Probe (iPhone emulation 440x752 DPR3, SwiftShader, /home/ubuntu/gpuprobe/probe_street*.mjs, probe_ab.mjs, probe_new.mjs): old prod z17-20 ledger 357-401 MB of 512, JS heap 315-545 MB; no-PostHog z17 JS 239-333 MB. Crash not reproduced on VM; fix unverified on iPhone.
+  Next: compare new-prod.log vs street-prod.log; user iPhone check below 1,000 ft; then check PostHog replays for reloads.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with
