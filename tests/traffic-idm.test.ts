@@ -117,3 +117,15 @@ test('bridge deck mesh: one smooth surface, deck top at ground + offset per vert
   assert.ok(tops.includes('300.00'), tops.join());
   for (let i = 0; i < m.normals.value.length; i += 3) assert.ok(Math.abs(Math.hypot(m.normals.value[i], m.normals.value[i + 1], m.normals.value[i + 2]) - 1) < 1e-4);
 });
+
+test('headlights ×2: lamp face area doubles and beam opacity doubles vs the previous 0.2 m lamp / alpha 70', async () => {
+  const { HEADLIGHT_GAIN, BEAM_ALPHA } = await import('../lib/vehicle-lights');
+  assert.equal(HEADLIGHT_GAIN, 2);
+  assert.equal(BEAM_ALPHA, 140);
+  const p = nightLampMesh('car').positions.value;
+  const xs: number[] = [], zs: number[] = [];
+  for (let i = 0; i < p.length; i += 3) if (p[i + 1] > 0) { xs.push(p[i]); zs.push(p[i + 2]); }
+  const right = xs.filter((x) => x > 0);
+  const w = Math.max(...right) - Math.min(...right), h = Math.max(...zs) - Math.min(...zs);
+  assert.ok(Math.abs(w * h - 2 * 0.4 * 0.2) < 1e-3, `area ${w * h}`);
+});

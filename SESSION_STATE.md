@@ -150,6 +150,10 @@ Done means: each change measured in a phone-sized browser, `npx tsc --noEmit -p 
   Done: lib/bridge-mesh.ts (one continuous deck.gl SimpleMeshLayer mesh per view: deck top per vertex = ground+offset, sides, soffit, 0.81 m parapets; `?deck=extrusion` restores old slabs); TrafficSim keys + adopt() carry vehicles over on rebuild for edges with same key/length/lanes; WATER_RGBA [61,156,224,150] (5% darker). tsc 0; npm test 538/538; build exit 0.
   Local phone-sized Chromium probe at GDOT-1181 z16: 2 OSM bridges, deckMeshTris 300, deckSlabs 0, 930 sim vehicles, 0 errors at first read; pan step killed by SwiftShader/timeout (exit 124), so carry-over is proven by unit test only.
   Next: user iPhone recheck of bridges and of vehicles staying put while panning.
+- [ ] 0v. User 2026-11-29 20:10: "Scientifically prove all vehicles fully rendering ... headlights brightness increase 100% ... 5% darker blue ... increase transparency of all water droplets by 40%".
+  Done: vehicle-lights.ts HEADLIGHT_GAIN=2 (lamp face area x2, beam alpha 70->140, beam far colour x2 clamped; lamp faces already display-white); drop-colors.ts WATER_RGBA [58,148,213,90]; traffic-overlay.ts window.__gaVehicleProof() = per kind simulated / submitted (live deck.gl layer getNumInstances) / inView / picked (GPU pickObjects over viewport). tsc 0; npm test 540/540; build exit 0.
+  Local phone-sized Chromium (SwiftShader), night: downtown Atlanta z16 car 956/956 submitted, 58 in view, 61 picked; bus 9/9; truck 36/36 (5 in view, 6 picked); semi 78/78 (7/7); carried 1079 across a rebuild; GDOT-1181 z16 174/174 submitted; 0 page errors. Third location (z17) timed out (exit 124).
+  Next: user iPhone recheck at night.
 
 ## Git
 PR #4 head branch is `devin/1790587184-jurisdiction-cards`. The /home/ubuntu/wt-fix checkout is on `devin/tmp-render-fix`; push with

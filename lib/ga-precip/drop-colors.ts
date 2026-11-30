@@ -2,8 +2,8 @@ import type { Droplets } from './droplets';
 
 /** Liquid water blue, see-through (alpha 150 of 255), drawn near-unlit so it stays blue against a bright overcast sky
  * (a low-alpha pale tint rendered as dark grey specks on iPhone). Artistic: water is nearly colourless at drop size. Snow stays white. */
-/** 5% darker than [64, 164, 236] at the user's request (2026-11-29). */
-export const WATER_RGBA = [61, 156, 224, 150] as const;
+/** User requests 2026-11-29: 5% darker twice ([64,164,236] -> [61,156,224] -> [58,148,213]) and 40% more transparent (alpha 150 -> 90). */
+export const WATER_RGBA = [58, 148, 213, 90] as const;
 const GLINT_RGBA = [235, 248, 255, 245] as const;
 const SNOW_RGBA = [235, 240, 250, 220] as const;
 

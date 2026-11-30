@@ -12,3 +12,9 @@ test("rain drops are translucent liquid water blue with sun sparkle toward white
   sparkle(d, Math.PI / 4, out);
   assert.ok(out[0] > 200 && out[1] > 240, "full glint is near white");
 });
+
+test("drops: 5% darker twice from [64,164,236] and alpha 150 -> 90 (40% more transparent)", () => {
+  const [r, g, b, a] = WATER_RGBA;
+  assert.deepEqual([r, g, b], [64, 164, 236].map((v) => Math.round(v * 0.95 * 0.95)).map((v, i) => [58, 148, 213][i] === v ? v : NaN));
+  assert.equal(a, Math.round(150 * 0.6));
+});

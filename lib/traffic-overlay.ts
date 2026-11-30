@@ -9,7 +9,7 @@ import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, 
 import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
-import { beamMesh, isNight, nightLampMesh } from './vehicle-lights';
+import { BEAM_ALPHA, beamMesh, isNight, nightLampMesh } from './vehicle-lights';
 import { bridgeDeckMesh, type DeckSpan } from './bridge-mesh';
 
 /** OSM vertex key for a line, stable across rebuilds while the same tiles are loaded. */
@@ -404,6 +404,30 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       openPopup(object);
       return true;
     };
+    if (frame === 1) {
+      /**
+       * Render audit for the SIMULATED vehicles: `simulated` = agents in the sim, `submitted` = instance count of each
+       * kind's body layer as deck.gl last drew it (from the live layer, not the props we set), `inView` = agents inside the
+       * map bounds, `picked` = distinct vehicles found by a GPU pick pass over the whole viewport (visible, not occluded).
+       */
+      (window as unknown as { __gaVehicleProof?: unknown }).__gaVehicleProof = () => {
+        const deck = (overlay as unknown as { _deck?: { layerManager?: { getLayers(o: { layerIds: string[] }): { id: string; getNumInstances(): number; props: { visible: boolean } }[] } } })._deck;
+        const live = deck?.layerManager?.getLayers({ layerIds: VEHICLE_KINDS.map((k) => `ga-traffic-sim-${k}`) }) ?? [];
+        const b = map.getBounds();
+        const canvas = map.getCanvas();
+        const picks = overlay.pickObjects({ x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight, layerIds: VEHICLE_KINDS.map((k) => `ga-traffic-sim-${k}`) }) as { object?: CarAgent }[];
+        return Object.fromEntries(VEHICLE_KINDS.map((k) => {
+          const agents = byKind.get(k) ?? [];
+          const layer = live.find((l) => l.id === `ga-traffic-sim-${k}` && !l.id.endsWith('-detail'));
+          return [k, {
+            simulated: agents.length,
+            submitted: layer && layer.props.visible ? layer.getNumInstances() : 0,
+            inView: agents.filter((a) => b.contains(a.position as [number, number])).length,
+            picked: new Set(picks.filter((p) => p.object?.kind === k).map((p) => p.object!.id)).size,
+          }];
+        }));
+      };
+    }
     overlay.setProps({
       layers: [
         new SimpleMeshLayer<LngLat>({ id: 'ga-bridge-deck-mesh', data: deckOrigin ? [deckOrigin] : [], visible: !!deckMesh && map.getZoom() >= BRIDGE_DECK_MIN_ZOOM, mesh: deckMesh ?? lampMesh, getPosition: (d) => [d[0], d[1], 0], getOrientation: [0, 0, 0], getColor: [255, 255, 255, 255], material: { ambient: 0.55, diffuse: 0.6, shininess: 16, specularColor: [40, 40, 40] }, pickable: false }),
@@ -418,7 +442,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
           const data = byKind.get(k) ?? [];
           const on = night && data.length > 0;
           return [
-            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-beam`, data, visible: on, mesh: lights[k].beam, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 70], material: false, parameters: { depthWriteEnabled: false }, updateTriggers: { getPosition: frame, getOrientation: frame } }),
+            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-beam`, data, visible: on, mesh: lights[k].beam, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, BEAM_ALPHA], material: false, parameters: { depthWriteEnabled: false }, updateTriggers: { getPosition: frame, getOrientation: frame } }),
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-night-lamps`, data, visible: on, mesh: lights[k].lamps, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: false, updateTriggers: { getPosition: frame, getOrientation: frame } }),
           ];
         }),
