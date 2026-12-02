@@ -78,7 +78,7 @@ export function addGaTrafficLayers(map: MapLibreMap): void {
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': TYPE_COLOR,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 14, 6],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 14, 6, 15, 6, 16, 2],
         'line-opacity': 0.85,
         'line-dasharray': ['case', ['==', ['get', 'fullClosure'], true], ['literal', [1, 0]], ['literal', [2, 1]]],
       },

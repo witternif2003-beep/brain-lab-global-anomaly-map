@@ -113,7 +113,7 @@ export async function addGaTrafficIncidents(map: MapLibreMap): Promise<void> {
       'source-layer': INCIDENT_LINE_LAYER,
       minzoom: 8,
       layout: { 'line-join': 'round', 'line-cap': 'butt' },
-      paint: { 'line-color': MAGNITUDE_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 4, 18, 7], 'line-dasharray': [1.5, 1], 'line-offset': ['interpolate', ['linear'], ['zoom'], 10, 0, 16, 6] },
+      paint: { 'line-color': MAGNITUDE_COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 4, 15, 4, 16, 2], 'line-dasharray': [1.5, 1], 'line-offset': ['interpolate', ['linear'], ['zoom'], 10, 0, 16, 6] },
     });
   }
   if (!map.getLayer(GA_TRAFFIC_INCIDENTS_POI)) {

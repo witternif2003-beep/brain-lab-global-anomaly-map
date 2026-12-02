@@ -20,6 +20,8 @@ const meshDecks = () => typeof location === 'undefined' || new URLSearchParams(l
 export const TRAFFIC_SIM_PARAM = 'traffic';
 const ROAD_SOURCE = 'ofm-buildings';
 const ROAD_CLASSES = ['motorway', 'trunk'];
+/** Seen from above (pitch < 45°) a 28 m beam pool reads as an extra strip of road, so beams only draw in tilted views. */
+export const BEAM_MIN_PITCH = 45;
 /** Lifts the car mesh (wheels-down origin, lib/car-mesh.ts) 5 cm off the road so it doesn't z-fight with the flow line or deck stripe. */
 const ROAD_CLEARANCE_M = 0.05;
 const bound = new WeakSet<MapLibreMap>();
@@ -442,7 +444,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
           const data = byKind.get(k) ?? [];
           const on = night && data.length > 0;
           return [
-            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-beam`, data, visible: on, mesh: lights[k].beam, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, BEAM_ALPHA], material: false, parameters: { depthWriteEnabled: false }, updateTriggers: { getPosition: frame, getOrientation: frame } }),
+            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-beam`, data, visible: on && map.getPitch() >= BEAM_MIN_PITCH, mesh: lights[k].beam, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, BEAM_ALPHA], material: false, parameters: { depthWriteEnabled: false }, updateTriggers: { getPosition: frame, getOrientation: frame } }),
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-night-lamps`, data, visible: on, mesh: lights[k].lamps, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: false, updateTriggers: { getPosition: frame, getOrientation: frame } }),
           ];
         }),
