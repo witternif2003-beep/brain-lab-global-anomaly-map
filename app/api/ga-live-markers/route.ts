@@ -54,6 +54,7 @@ import {
   type TfrListItem,
 } from "../../../lib/ga-live-markers/parse";
 import EQUIPMENT_CATEGORIES from "../../../data/osm/ga-equipment-categories.json";
+import { bboxParam, parseBbox, parseLimit, windowMarkers } from "../../../lib/ga-live-markers/view-window";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -756,7 +757,10 @@ export async function GET(request: NextRequest) {
     const body = hit && Date.now() - hit.at < hit.body.refreshSeconds * 1000 ? hit.body : await build(layer);
     const ttl = body.refreshSeconds;
     if (body !== hit?.body) cache.set(layer, { at: Date.now(), body });
-    return NextResponse.json(body, { headers: { "Cache-Control": `public, s-maxage=${ttl}, stale-while-revalidate=${ttl}` } });
+    const bbox = parseBbox(request.nextUrl.searchParams.get("bbox"));
+    const limit = parseLimit(request.nextUrl.searchParams.get("limit"));
+    const out = bbox ? { ...body, ...(() => { const w = windowMarkers(body.markers, bbox, limit); return { markers: w.markers, total: body.markers.length, inWindow: w.inWindow, bbox: bboxParam(bbox), limit }; })() } : body;
+    return NextResponse.json(out, { headers: { "Cache-Control": `public, s-maxage=${ttl}, stale-while-revalidate=${ttl}` } });
   } catch (err) {
     return NextResponse.json({ layer, error: String(err) }, { status: 502 });
   }

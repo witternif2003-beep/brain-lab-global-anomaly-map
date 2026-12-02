@@ -19,6 +19,8 @@ import { registerAircraftSnapshot } from './ga-live-markers/export-snapshot';
 import type { EkfMeasurement } from './ga-live-markers/ekf';
 import { CRIME_STROBE_BLUE, CRIME_STROBE_RED, CRIME_TRIANGLE_LAYERS, hasActiveStrobe, STROBE_MS, strobeKey, strobeSince, TOWER_STROBE } from './ga-live-markers/strobe';
 import { LIVE_FEED_LAYERS, liveCeiling } from './ga-live-markers/ceiling';
+import { bboxParam, covers, viewWindow, VIEW_WINDOW_LAYERS, VIEW_WINDOW_MAX_MARKERS, VIEW_WINDOW_MIN_ZOOM, type Bbox } from './ga-live-markers/view-window';
+import { isTouchDevice } from './map/touch-gpu-budget';
 /** Moving public feeds (aircraft, vessels, buses) share one bright cyan so they stand out as live tracks. */
 export const LIVE_TRACK_CYAN = '#00ffff';
 const OPENCELLID_RECENT_DAYS = 7;
@@ -31,8 +33,16 @@ interface Payload {
   sourceUrl?: string;
   feeds?: { id: string; count: number | null; unplaced?: number | null; error: string | null }[];
   markers?: LiveMarker[];
+  /** With `bbox`: markers statewide, and how many fell inside the window before the limit. */
+  total?: number;
+  inWindow?: number;
   error?: string;
 }
+
+const viewBox = (map: MapLibreMap): Bbox => {
+  const b = map.getBounds();
+  return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+};
 
 interface Spec {
   label: string;
@@ -787,15 +797,47 @@ export function addGaLiveMarkerLayers(map: MapLibreMap): void {
       camerasChanged();
     }
   };
-  const onMoveEnd = () => void verifyCamerasInView();
+  /** Touch devices load the dense static layers for the view only (see view-window.ts); `windows` holds each layer's loaded window. */
+  const windowed = new Set<LiveLayer>(isTouchDevice() ? VIEW_WINDOW_LAYERS : []);
+  const windows = new Map<LiveLayer, Bbox>();
+  const loadGen: Partial<Record<LiveLayer, number>> = {};
+  const refreshWindows = () => {
+    const z = map.getZoom();
+    for (const l of windowed) {
+      const w = windows.get(l);
+      if (z < VIEW_WINDOW_MIN_ZOOM ? !!current[l]?.length || w : !w || !covers(w, viewBox(map))) void load(l);
+    }
+  };
+  const onMoveEnd = () => {
+    void verifyCamerasInView();
+    refreshWindows();
+  };
   map.on('moveend', onMoveEnd);
 
   const load = async (layer: LiveLayer) => {
     const spec = SPECS[layer];
+    const gen = (loadGen[layer] = (loadGen[layer] ?? 0) + 1);
+    let win: Bbox | null = null;
+    if (windowed.has(layer)) {
+      if (map.getZoom() < VIEW_WINDOW_MIN_ZOOM) {
+        current[layer] = [];
+        windows.delete(layer);
+        render(layer);
+        reportGaFeed(map, {
+          id: layer, label: spec.label, color: spec.color, count: 0, updatedAt: null, sourceUrl: '',
+          detail: `phone memory budget: loads the area in view from zoom ${VIEW_WINDOW_MIN_ZOOM} (up to ${VIEW_WINDOW_MAX_MARKERS.toLocaleString('en-US')}, nearest the centre first)`,
+        });
+        return;
+      }
+      win = viewWindow(viewBox(map));
+    }
     try {
-      const [r, wall] = await Promise.all([fetch(`/api/ga-live-markers?layer=${layer}`), wallP]);
+      const url = `/api/ga-live-markers?layer=${layer}${win ? `&bbox=${bboxParam(win)}&limit=${VIEW_WINDOW_MAX_MARKERS}` : ''}`;
+      const [r, wall] = await Promise.all([fetch(url), wallP]);
       const d = (await r.json()) as Payload;
       if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      if (gen !== loadGen[layer]) return;
+      if (win) windows.set(layer, win);
       const fresh = (d.markers ?? []).filter((m) => !wall.length || insideRing(wall, [m.lon, m.lat]));
       const ms = layer === 'vessels' ? mergeVessels(current.vessels ?? [], fresh) : fresh;
       current[layer] = ms;
@@ -810,7 +852,7 @@ export function addGaLiveMarkerLayers(map: MapLibreMap): void {
       const newest = ms.reduce<string | null>((a, m) => (m.observedAt && (!a || m.observedAt > a) ? m.observedAt : a), null);
       reports[layer] = () => reportGaFeed(map, {
         id: layer, label: spec.label, color: spec.color, count: ms.length,
-        detail: `${spec.detail(ms)}${unplaced ? ` · ${unplaced} not placed (no map location)` : ''} · refresh ${Math.round(spec.refreshMs / 1000)} s`,
+        detail: `${spec.detail(ms)}${unplaced ? ` · ${unplaced} not placed (no map location)` : ''}${win && typeof d.total === 'number' ? ` · phone memory budget: ${ms.length.toLocaleString('en-US')} nearest the view of ${d.total.toLocaleString('en-US')} statewide` : ''} · refresh ${Math.round(spec.refreshMs / 1000)} s`,
         updatedAt: newest ?? d.generatedAt ?? null,
         sourceUrl: d.sourceUrl ?? '',
         error: failed.length ? `unavailable: ${failed.map((f) => `${f.id} (${f.error})`).join(', ')}` : null,
