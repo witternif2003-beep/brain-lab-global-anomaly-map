@@ -4,7 +4,7 @@ import { pauseReplayWhileMapOpen } from '../../lib/map/replay-guard';
 
 const fake = (started: boolean) => {
   const calls: string[] = [];
-  return { calls, replay: { sessionRecordingStarted: () => started, stopSessionRecording: () => { calls.push('stop'); }, startSessionRecording: () => { calls.push('start'); } } };
+  return { calls, replay: { sessionRecordingStarted: () => started, stopSessionRecording: () => { calls.push('stop'); }, startSessionRecording: () => { calls.push('start'); }, set_config: (c: { disable_session_recording?: boolean }) => { calls.push(`config:${c.disable_session_recording}`); } } };
 };
 
 test('touch: pauses a running replay while the map is open and resumes it after', () => {
@@ -15,11 +15,16 @@ test('touch: pauses a running replay while the map is open and resumes it after'
   assert.deepEqual(f.calls, ['stop', 'start']);
 });
 
-test('desktop and not-recording sessions are left alone', () => {
+test('desktop sessions are left alone', () => {
   const d = fake(true);
   pauseReplayWhileMapOpen(false, d.replay as never)();
   assert.deepEqual(d.calls, []);
+});
+
+test('touch: a replay that has not started yet is blocked from starting late, then re-enabled without forcing it on', () => {
   const n = fake(false);
-  pauseReplayWhileMapOpen(true, n.replay as never)();
-  assert.deepEqual(n.calls, []);
+  const resume = pauseReplayWhileMapOpen(true, n.replay as never);
+  assert.deepEqual(n.calls, ['stop']);
+  resume();
+  assert.deepEqual(n.calls, ['stop', 'config:false']);
 });
