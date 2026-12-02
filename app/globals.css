@@ -661,14 +661,22 @@ li[class*="backdrop-blur"]:hover { transform: translateY(-2px); }
   .dw-head, .dw-head::before, .dw-head::after { animation: none; }
 }
 
-/* Nav label strobe: 1.2 s cycle (under 1 flash/s, well inside WCAG 2.3.1's 3 flashes/s limit); off for reduced-motion users. */
+/* Nav label strobe: neon-yellow flash every 1.2 s (under 1 flash/s, inside WCAG 2.3.1's 3 flashes/s limit). Colour-only, so it stays on
+   for Reduce Motion users, at half speed. */
 .nav-strobe {
-  animation: nav-strobe 1.2s ease-in-out infinite;
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  animation: nav-strobe 1.2s steps(1, end) infinite;
 }
 @keyframes nav-strobe {
-  0%, 100% { color: inherit; filter: none; text-shadow: none; }
-  50% { color: #f8fafc; filter: drop-shadow(0 0 6px #38bdf8) brightness(1.5); text-shadow: 0 0 8px #38bdf8, 0 0 16px #10b981; }
+  0% { color: #0a0a00; background: #ffff00; box-shadow: 0 0 10px 2px #ffff00, 0 0 22px 6px rgba(230, 255, 0, 0.7); }
+  50% { color: #ffff33; background: transparent; box-shadow: none; text-shadow: 0 0 6px #ffff00; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .nav-strobe { animation: none; color: #f8fafc; text-shadow: 0 0 6px #38bdf8; }
+/* In the first-declared layer because the overrides layer's reduced-motion `!important` reset would otherwise win
+   (important declarations in earlier cascade layers beat later and unlayered ones). */
+@layer theme {
+  @media (prefers-reduced-motion: reduce) {
+    .nav-strobe { animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }
+  }
 }
