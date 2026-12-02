@@ -1,6 +1,7 @@
 'use client';
 import { OUTBOUND_GA_PERSON_TEMPLATES, getInterpolatedArcPoint, VerifiedPersonLeavingGA } from '../lib/telemetry-arcs';
 import { esriFillRequest, registerEsriFill } from '@/lib/map/esri-fill';
+import { installNativeZoomCap } from '@/lib/map/native-zoom';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -473,6 +474,10 @@ export default function GodsEyeMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const [basemap, setBasemap] = useState<keyof typeof BASEMAPS>('satellite');
+  const basemapRef = useRef(basemap);
+  basemapRef.current = basemap;
+  const zoomCapRef = useRef<ReturnType<typeof installNativeZoomCap> | null>(null);
+  useEffect(() => { void zoomCapRef.current?.refresh(); }, [basemap]);
   const [densityOn, setDensityOn] = useState(true);
   const [lowFps, setLowFps] = useState<number | null>(null);
   const [popEst, setPopEst] = useState<{ year: number; estimate: number; sourceUrl: string; retrievedAt: string } | null>(null);
@@ -1720,6 +1725,9 @@ export default function GodsEyeMap({
 
     mapRef.current = map;
     enableGaNodeField(map);
+    // Zoom stops where the basemap runs out of real photo pixels, so imagery is never enlarged past 1 photo px per CSS px.
+    zoomCapRef.current = installNativeZoomCap(map, () => basemapRef.current);
+    map.once('remove', () => { zoomCapRef.current?.dispose(); zoomCapRef.current = null; });
 
     // NSA Admin Mode: Enforce MapLibre canvas background transparency so starsCanvasRef at z-0 shines through on all sides of the globe
     const enforceCanvasTransparency = () => {

@@ -1,5 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { PngStreamWriter, type ByteSink } from './png-stream';
+import { suspendZoomCap } from './native-zoom';
 
 export const EXPORT_32K_WIDTH = 32768;
 export const EXPORT_TILE_PX = 2048;
@@ -183,7 +184,10 @@ export async function exportMap32k(
   const ctx = scratch.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('2D canvas unavailable');
   let pt = new th.Point(tile / 2, tile / 2);
+  const prevMaxZoom = map.getMaxZoom();
+  suspendZoomCap(map, true);
   try {
+    map.setMaxZoom(Math.max(prevMaxZoom, camera.zoom + plan.zoomOffset));
     Object.defineProperty(th.helper, 'centerPoint', { configurable: true, get: () => pt.constructor === th.Point ? new th.Point(pt.x, pt.y) : pt });
     // `important` so the tile size beats stylesheet rules such as `.maplibregl-map { width: 100% !important }`.
     container.style.setProperty('width', `${tile}px`, 'important');
@@ -230,6 +234,8 @@ export async function exportMap32k(
     map.setPixelRatio(prev.pixelRatio);
     map.resize();
     map.jumpTo({ ...camera, padding: prev.padding });
+    map.setMaxZoom(prevMaxZoom);
+    suspendZoomCap(map, false);
   }
   const terrain = terrainExportResolution(camera.zoom, plan.zoomOffset, camera.center.lat);
   return { width: plan.width, height: plan.height, tiles: plan.tiles.length, seconds: (performance.now() - started) / 1000, terrain };
