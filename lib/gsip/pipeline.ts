@@ -27,6 +27,28 @@ export function eventId(adapter: string, nativeId: string, observedAt: string): 
   return `${adapter}-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
 }
 
+/** Gate A, NAS structure: required fields present and well formed. Failures are quarantined with the reason, never dropped. */
+export function nasSyntaxGate(f: CanonicalFeature): Quarantine | null {
+  const missing: string[] = [];
+  if (!f.eventId) missing.push('eventId');
+  if (!f.nativeId || f.nativeId === 'undefined') missing.push('nativeId');
+  if (!f.observedAt || Number.isNaN(Date.parse(f.observedAt))) missing.push('observedAt');
+  if (!f.resourceContentOriginator) missing.push('resourceContentOriginator');
+  if (!f.geometryWkt) missing.push('geometryWkt');
+  else { try { parseWkt(f.geometryWkt); } catch { missing.push('geometryWkt'); } }
+  return missing.length ? { quarantined: true, reason: 'NAS_SYNTAX', detail: { fields: missing }, eventId: f.eventId } : null;
+}
+
+/** WP-5.2: share of a collection on a datum other than its most common one; the alert threshold is 0.1%. */
+export function datumMixFraction(features: CanonicalFeature[]): { declared: number | null; offFraction: number; alert: boolean } {
+  const counts = new Map<number, number>();
+  for (const f of features) counts.set(f.verticalDatumCode, (counts.get(f.verticalDatumCode) ?? 0) + 1);
+  if (!counts.size) return { declared: null, offFraction: 0, alert: false };
+  const [declared, n] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
+  const offFraction = (features.length - n) / features.length;
+  return { declared, offFraction, alert: offFraction > 0.001 };
+}
+
 /** G1/G2: the datum enum gate, and the collection datum-mix gate. */
 export function datumGate(features: CanonicalFeature[]): Quarantine[] {
   const bad = features
@@ -50,6 +72,8 @@ export async function publish(features: CanonicalFeature[], opts: PublishOptions
 
   for (const f of features) {
     if (blocked.has(f.eventId)) continue;
+    const syntax = nasSyntaxGate(f);
+    if (syntax) { quarantined.push(syntax); continue; }
     if (!SUPPORTED_INTERPOLATIONS.includes(interpolationPolicy)) {
       quarantined.push({ quarantined: true, reason: 'INTERPOLATION_UNSUPPORTED', detail: { interpolationPolicy }, eventId: f.eventId });
       continue;

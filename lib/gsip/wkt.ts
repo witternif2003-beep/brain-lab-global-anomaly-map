@@ -57,3 +57,11 @@ export function encodePrimitive(wkt: string, info: GeometryInfoGroup): GmPrimiti
   if (kind === 'LINESTRING') return { kind: 'GM_Curve', coordinates: coordList(body), geometryInfo: info };
   return { kind: 'GM_Surface', coordinates: coordList(body.replace(/^\(|\)$/g, '')), geometryInfo: info };
 }
+
+/** Inverse of encodePrimitive, for the publish -> parse -> re-encode round-trip gate. */
+export function primitiveToWkt(g: GmPrimitive): string {
+  const pt = (c: readonly number[]) => c.join(' ');
+  if (g.kind === 'GM_Point') return `POINT(${pt(g.coordinates as readonly number[])})`;
+  const ring = (g.coordinates as readonly (readonly number[])[]).map(pt).join(',');
+  return g.kind === 'GM_Curve' ? `LINESTRING(${ring})` : `POLYGON((${ring}))`;
+}

@@ -100,10 +100,66 @@ test('G10 USGS adapter: 2-D points, depth kept as attribute, freshness from the 
   const now = Date.parse('2026-12-02T08:00:00Z');
   const feed = { metadata: { generated: now - 60_000 }, features: [{ id: 'us1', properties: { time: now - 3_600_000, mag: 2.1, place: 'x', type: 'earthquake' }, geometry: { type: 'Point', coordinates: [-84, 33, 10] } }, { id: 'bad', properties: { time: 0, mag: null, place: null, type: 'earthquake' }, geometry: null }] };
   const c = usgsQuakesToCanonical(feed, now);
-  assert.equal(c.length, 1);
+  assert.equal(c.length, 2);
   assert.equal(c[0].geometryWkt, 'POINT(-84 33)');
+  assert.equal(c[1].geometryWkt, '');
   assert.equal(c[0].attributes.depthKm, 10);
   assert.equal(c[0].freshness, 'live');
   assert.equal(freshnessOf(now - 3_600_000, now), 'delayed');
   assert.equal(freshnessOf(undefined, now), 'unavailable');
+});
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { datumMixFraction, nasSyntaxGate } from '../../lib/gsip/pipeline';
+import { primitiveToWkt } from '../../lib/gsip/wkt';
+
+test('Contract: the adapter declares a codelist vertical datum on 1000 sample records, zero undefined', () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const features = Array.from({ length: 1000 }, (_, i) => ({ id: `us${i}`, properties: { time: now - i * 1000, mag: 1, place: 'p', type: 'earthquake' }, geometry: { type: 'Point', coordinates: [-84 + i / 1e4, 33, 5] } }));
+  const c = usgsQuakesToCanonical({ metadata: { generated: now }, features }, now);
+  assert.equal(c.length, 1000);
+  assert.ok(c.every((f) => isVerticalDatumCode(f.verticalDatumCode)));
+});
+
+test('NAS syntax: malformed records are quarantined with a reason, none silently lost', async () => {
+  const now = Date.parse('2026-12-02T08:00:00Z');
+  const c = usgsQuakesToCanonical({ metadata: { generated: now }, features: [
+    { id: 'ok', properties: { time: now, mag: 1, place: 'p', type: 'earthquake' }, geometry: { type: 'Point', coordinates: [-84, 33] } },
+    { id: 'nogeom', properties: { time: now, mag: 1, place: 'p', type: 'earthquake' }, geometry: null },
+    { id: 'notime', properties: { time: NaN, mag: 1, place: 'p', type: 'earthquake' }, geometry: { type: 'Point', coordinates: [-84, 33] } },
+  ] }, now);
+  assert.equal(c.length, 3);
+  const r = await publish(c, opts());
+  assert.equal(r.published.length + r.quarantined.length, 3);
+  assert.equal(r.quarantined.filter((q) => q.reason === 'NAS_SYNTAX').length, 2);
+  assert.equal(nasSyntaxGate(feat()), null);
+});
+
+test('WP-5.2: datum-mix alert fires above 0.1% off-datum', () => {
+  const base = Array.from({ length: 1000 }, (_, i) => feat({ nativeId: `n${i}` }));
+  assert.equal(datumMixFraction(base).alert, false);
+  const one = [...base.slice(0, 999), feat({ nativeId: 'x', verticalDatumCode: 5773 })];
+  assert.equal(datumMixFraction(one).alert, false);
+  const two = [...base.slice(0, 998), feat({ nativeId: 'x', verticalDatumCode: 5773 }), feat({ nativeId: 'y', verticalDatumCode: 5773 })];
+  assert.equal(datumMixFraction(two).alert, true);
+});
+
+test('Round-trip: publish -> WKT -> re-encode gives byte-identical GmPrimitive', async () => {
+  for (const wkt of ['POINT(-84.39 33.75)', 'LINESTRING(0 0,1 1,2 0)']) {
+    const [p] = (await publish([feat({ geometryWkt: wkt })], opts())).published;
+    const again = encodePrimitive(primitiveToWkt(p.geometry), p.geometry.geometryInfo);
+    assert.equal(JSON.stringify(again), JSON.stringify(p.geometry));
+  }
+});
+
+test('Simulated input is published as simulated, never live', async () => {
+  const [p] = (await publish([feat({ freshness: 'simulated' })], opts())).published;
+  assert.equal(p.freshness, 'simulated');
+});
+
+test('WP-4.2 orthogonality: the semantic stream imports no rendering or 3D Tiles code', () => {
+  for (const f of readdirSync('lib/gsip')) {
+    const src = readFileSync(`lib/gsip/${f}`, 'utf8');
+    assert.doesNotMatch(src, /maplibre|deck\.gl|@deck|three|3d-tiles|tileset|cesium/i, f);
+  }
 });

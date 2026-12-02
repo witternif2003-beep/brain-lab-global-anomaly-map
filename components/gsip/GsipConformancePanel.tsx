@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 
-interface Feed { adapter: string; feedUrl: string; ingested: number; published: number; quarantined: number; quarantineRate: number; blocked: boolean; reasons: Record<string, number>; freshness: string; error?: string }
+interface Feed { adapter: string; feedUrl: string; ingested: number; published: number; quarantined: number; quarantineRate: number; blocked: boolean; reasons: Record<string, number>; freshness: string; error?: string; ingestFreshness?: Record<string, number>; byDomain?: { domain: string; necUnresolvedRate: number; blocked: boolean }[]; datumMix?: { declared: number | null; offFraction: number; alert: boolean } }
 interface Topo { id: string; label: string; code: number; native: string; evidence: string; url: string }
 interface Report { retrievedAt: string; necNote: string; verticalDatumCodelist: number[]; quarantineBlockRate: number; topography: Topo[]; feeds: Feed[] }
 
@@ -40,6 +40,9 @@ export default function GsipConformancePanel() {
               <span style={{ color: FRESH[f.freshness] ?? "#94a3b8" }}>{f.freshness.toUpperCase()}</span> · {f.adapter} · ingested {f.ingested} · published {f.published} · quarantined {f.quarantined} ({(f.quarantineRate * 100).toFixed(1)}%){f.blocked ? " · BLOCKED" : ""}
               {Object.entries(f.reasons).map(([k, v]) => <span key={k} className="text-[#94a3b8]"> · {k} {v}</span>)}
               {f.error && <span className="text-[#f87171]"> · {f.error}</span>}
+              {f.ingestFreshness && <div className="text-[10px]">{Object.entries(f.ingestFreshness).map(([k, v]) => <span key={k} style={{ color: FRESH[k] }}>{k} {v} · </span>)}</div>}
+              {f.datumMix && <div className="text-[10px]">Datum {f.datumMix.declared} · off-datum {(f.datumMix.offFraction * 100).toFixed(2)}%{f.datumMix.alert ? " · DATUM-MIX ALERT" : " · no mix alert"}</div>}
+              {f.byDomain?.map((d) => <div key={d.domain} className="text-[10px]">{d.domain}: NEC unresolved {(d.necUnresolvedRate * 100).toFixed(1)}%{d.blocked ? " · domain publication BLOCKED" : ""}</div>)}
             </div>
           ))}
           <div className="text-[10px] text-[#94a3b8]">{r.necNote}</div>

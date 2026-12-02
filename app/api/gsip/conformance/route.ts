@@ -1,7 +1,9 @@
 import { ELEVATION_DATUMS, VERTICAL_DATUM_CODES } from '../../../../lib/ga-terrain/datum';
 import { USGS_QUAKES_URL, usgsQuakesToCanonical } from '../../../../lib/gsip/adapters';
-import { publish } from '../../../../lib/gsip/pipeline';
-import type { QuarantineReason } from '../../../../lib/gsip/types';
+import { datumMixFraction, publish } from '../../../../lib/gsip/pipeline';
+import type { FreshnessState, QuarantineReason } from '../../../../lib/gsip/types';
+
+const FRESHNESS_STATES: FreshnessState[] = ['live', 'partial', 'delayed', 'simulated', 'unavailable', 'reconstructed_estimate'];
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,10 +27,20 @@ export async function GET() {
     const reasons: Partial<Record<QuarantineReason, number>> = {};
     for (const q of quarantined) reasons[q.reason] = (reasons[q.reason] ?? 0) + 1;
     const rate = canonical.length ? quarantined.length / canonical.length : 0;
+    const freshnessCounts = Object.fromEntries(FRESHNESS_STATES.map((k) => [k, published.filter((p) => p.freshness === k).length]));
+    const ingestFreshness = Object.fromEntries(FRESHNESS_STATES.map((k) => [k, canonical.filter((c) => c.freshness === k).length]));
+    const necUnresolved = reasons.NEC_UNRESOLVED ?? 0;
+    const byDomain = [...new Set(canonical.map((c) => c.featureTypeDomain))].map((domain) => {
+      const n = canonical.filter((c) => c.featureTypeDomain === domain).length;
+      const ids = new Set(canonical.filter((c) => c.featureTypeDomain === domain).map((c) => c.eventId));
+      const un = quarantined.filter((q) => q.reason === 'NEC_UNRESOLVED' && q.eventId && ids.has(q.eventId)).length;
+      return { domain, ingested: n, necUnresolvedRate: n ? un / n : 0, blocked: n ? un / n > QUARANTINE_BLOCK_RATE : false };
+    });
     feeds.push({
       adapter: 'usgs-quakes', feedUrl: USGS_QUAKES_URL, ingested: canonical.length, published: published.length,
       quarantined: quarantined.length, quarantineRate: rate, blocked: rate > QUARANTINE_BLOCK_RATE, reasons,
       freshness: canonical[0]?.freshness ?? 'unavailable', verticalDatumCode: 32767,
+      freshnessCounts, ingestFreshness, necUnresolved, byDomain, datumMix: datumMixFraction(canonical),
     });
   } catch (e) {
     feeds.push({ adapter: 'usgs-quakes', feedUrl: USGS_QUAKES_URL, ingested: 0, published: 0, quarantined: 0, quarantineRate: 0, blocked: true, reasons: {}, freshness: 'unavailable', error: (e as Error).message });

@@ -18,21 +18,22 @@ interface UsgsFeed { metadata?: { generated?: number }; features?: { id: string;
  */
 export function usgsQuakesToCanonical(feed: UsgsFeed, nowMs: number): CanonicalFeature[] {
   const freshness = freshnessOf(feed.metadata?.generated, nowMs);
-  return (feed.features ?? [])
-    .filter((f) => f.geometry?.type === 'Point' && f.geometry.coordinates.length >= 2)
-    .map((f) => {
-      const [lon, lat, depthKm] = f.geometry!.coordinates;
-      const observedAt = new Date(f.properties.time).toISOString();
-      return {
-        eventId: eventId('usgs-quakes', f.id, observedAt),
-        featureTypeDomain: 'Environmental' as const,
-        nativeId: f.id,
-        observedAt,
-        geometryWkt: `POINT(${lon} ${lat})`,
-        verticalDatumCode: 32767 as const,
-        freshness,
-        resourceContentOriginator: 'USGS Earthquake Hazards Program',
-        attributes: { mag: f.properties.mag, place: f.properties.place, eventType: f.properties.type, depthKm: depthKm ?? null },
-      };
-    });
+  return (feed.features ?? []).map((f) => {
+    const c = f.geometry?.type === 'Point' ? f.geometry.coordinates : [];
+    const [lon, lat, depthKm] = c;
+    const t = f.properties?.time;
+    const observedAt = Number.isFinite(t) ? new Date(t).toISOString() : '';
+    return {
+      eventId: eventId('usgs-quakes', String(f.id), observedAt),
+      featureTypeDomain: 'Environmental' as const,
+      nativeId: String(f.id),
+      observedAt,
+      // Malformed records keep an empty WKT so the NAS syntax gate quarantines them instead of the adapter dropping them.
+      geometryWkt: Number.isFinite(lon) && Number.isFinite(lat) ? `POINT(${lon} ${lat})` : '',
+      verticalDatumCode: 32767 as const,
+      freshness,
+      resourceContentOriginator: 'USGS Earthquake Hazards Program',
+      attributes: { mag: f.properties?.mag ?? null, place: f.properties?.place ?? null, eventType: f.properties?.type ?? null, depthKm: depthKm ?? null },
+    };
+  });
 }
