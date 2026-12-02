@@ -26,7 +26,7 @@ import { freezeAircraftForExport } from '../lib/ga-live-markers/export-snapshot'
 import { addGaRoadOverlay } from '../lib/ga-roads-overlay';
 import { addRoadMarkings } from '../lib/road-markings';
 import { addRoadSpecLayers } from '../lib/road-specs/layer';
-import { addGroundFallback } from '../lib/map/ground-fallback';
+import { addGroundFallback, addImageryUnderlay, withImageryUnderlay } from '../lib/map/ground-fallback';
 import { addLabelInspector } from '../lib/map/label-inspector';
 import { watchNaipHealth } from '../lib/map/naip-health';
 import { addGaRetailParkingLayers } from '../lib/ga-retail-parking-layer';
@@ -1066,6 +1066,7 @@ export default function GodsEyeMap({
     }
     addGaLidarLayers(map);
     addGroundFallback(map);
+    addImageryUnderlay(map, isTouchHardware());
     addGaRoadOverlay(map);
     addRoadMarkings(map);
     addRoadSpecLayers(map, (lngLat, html) => new maplibregl.Popup({ closeButton: true, maxWidth: '280px' }).setLngLat(lngLat as never).setHTML(html).addTo(map));
@@ -1561,7 +1562,7 @@ export default function GodsEyeMap({
       map = new maplibregl.Map({
         transformRequest: esriFillRequest,
       container: containerRef.current,
-      style: sharpenBasemap(BASEMAPS.satellite, mapPixelRatio(), gpuCrashCount()) as any,
+      style: withImageryUnderlay(sharpenBasemap(BASEMAPS.satellite, mapPixelRatio(), gpuCrashCount()), isTouchHardware()) as any,
       projection: { type: 'globe' } as any,
       bounds: GA_BOUNDS,
       fitBoundsOptions: { padding: 40 },
@@ -1932,7 +1933,7 @@ export default function GodsEyeMap({
     setGibsDailyActive(map, next === 'nasa');
 
     if (next === 'terrain') {
-      map.setStyle(sharpenBasemap(BASEMAPS.terrain, mapPixelRatio(), gpuCrashCount()) as any);
+      map.setStyle(withImageryUnderlay(sharpenBasemap(BASEMAPS.terrain, mapPixelRatio(), gpuCrashCount()), isTouchHardware()) as any);
       map.once('styledata', () => {
         try {
           (map as any).setTerrain?.({ source: 'terrain-dem', exaggeration: 1.5 });
@@ -1941,7 +1942,7 @@ export default function GodsEyeMap({
       });
       map.easeTo({ pitch: 60, bearing: -12, duration: 800 });
     } else if (next === 'satellite' || next === 'topo' || next === 'naip' || next === 'nasa') {
-      map.setStyle(sharpenBasemap(BASEMAPS[next], mapPixelRatio(), gpuCrashCount()) as any, { diff: !fullReload });
+      map.setStyle(withImageryUnderlay(sharpenBasemap(BASEMAPS[next], mapPixelRatio(), gpuCrashCount()), isTouchHardware()) as any, { diff: !fullReload });
       // A full reload can't use 'styledata': it also fires for the outgoing style before the new one replaces it.
       map.once(fullReload ? 'style.load' : 'styledata', () => {
         try {
