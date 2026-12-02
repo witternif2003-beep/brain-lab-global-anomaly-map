@@ -660,3 +660,15 @@ li[class*="backdrop-blur"]:hover { transform: translateY(-2px); }
 @media (prefers-reduced-motion: reduce) {
   .dw-head, .dw-head::before, .dw-head::after { animation: none; }
 }
+
+/* Nav label strobe: 1.2 s cycle (under 1 flash/s, well inside WCAG 2.3.1's 3 flashes/s limit); off for reduced-motion users. */
+.nav-strobe {
+  animation: nav-strobe 1.2s ease-in-out infinite;
+}
+@keyframes nav-strobe {
+  0%, 100% { color: inherit; filter: none; text-shadow: none; }
+  50% { color: #f8fafc; filter: drop-shadow(0 0 6px #38bdf8) brightness(1.5); text-shadow: 0 0 8px #38bdf8, 0 0 16px #10b981; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-strobe { animation: none; color: #f8fafc; text-shadow: 0 0 6px #38bdf8; }
+}
