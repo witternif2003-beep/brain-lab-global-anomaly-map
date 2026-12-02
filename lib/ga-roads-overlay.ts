@@ -46,9 +46,12 @@ export const ASPHALT_FROM_ZOOM = 15;
 export const ASPHALT_FULL_ZOOM = 16;
 const classMatch = (colors: Record<string, string>, fallback: string) => ['match', ['get', 'class'], ...Object.entries(colors).flat(), fallback];
 
+/** Tunnels run underground, so from street zoom they are not drawn over the ground, buildings or the road above them. */
+export const NOT_TUNNEL_AT_STREET = ['any', ['<', ['zoom'], ASPHALT_FULL_ZOOM], ['!=', ['get', 'brunnel'], 'tunnel']];
+
 export function addGaRoadOverlay(map: MapLibreMap): void {
   if (!map.getSource(SOURCE)) return;
-  const filter = ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'class'], ['literal', ROAD_CLASSES]], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']]] as never;
+  const filter = ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'class'], ['literal', ROAD_CLASSES]], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']], NOT_TUNNEL_AT_STREET] as never;
   if (!map.getLayer('ga-roads-casing')) {
     map.addLayer({ id: 'ga-roads-casing', type: 'line', source: SOURCE, 'source-layer': 'transportation', minzoom: 8, maxzoom: CASING_MAX_ZOOM, filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b0e14', 'line-opacity': ['interpolate', ['linear'], ['zoom'], CASING_MAX_ZOOM - 1, 0.55, CASING_MAX_ZOOM, 0] as never, 'line-width': width(1.6) } });
   }

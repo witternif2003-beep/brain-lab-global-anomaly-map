@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { BRIDGE_DECK_MIN_ZOOM, M_PER_PX_Z16, ROAD_LANES } from './ga-roads-overlay';
+import { BRIDGE_DECK_MIN_ZOOM, NOT_TUNNEL_AT_STREET, M_PER_PX_Z16, ROAD_LANES } from './ga-roads-overlay';
 
 /**
  * Street-zoom pavement markings drawn on the OpenMapTiles road lines, following MUTCD 2009 Part 3
@@ -72,7 +72,7 @@ export function addRoadMarkings(map: MapLibreMap, source = 'ofm-buildings'): num
         source,
         'source-layer': 'transportation',
         minzoom: MARKING_MIN_ZOOM,
-        filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'class'], s.cls], onewayTest, ['!=', ['to-number', ['get', 'ramp'], 0], 1], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']]] as never,
+        filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'class'], s.cls], onewayTest, ['!=', ['to-number', ['get', 'ramp'], 0], 1], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']], NOT_TUNNEL_AT_STREET] as never,
         layout: { 'line-join': 'round', 'line-cap': 'butt' },
         paint: {
           'line-color': COLOR[s.line.color],

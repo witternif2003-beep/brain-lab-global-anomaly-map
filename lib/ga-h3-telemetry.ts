@@ -38,7 +38,8 @@ export function addGaH3Telemetry(map: MapLibreMap): void {
             'interpolate', ['linear'], ['get', 'count'],
             5, '#1e3a8a', 25, '#7c3aed', 75, '#db2777', 200, '#f97316', 500, '#facc15',
           ],
-          'fill-opacity': 0.42,
+          // Fades out at street zoom so the hex tint never recolours the asphalt; the hex outlines stay.
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0.42, 16, 0],
         },
       });
     }
