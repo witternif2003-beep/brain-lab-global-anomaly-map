@@ -6,7 +6,7 @@ import { LOCAL_CLASSES, LOCAL_SIM_MIN_ZOOM, coverGrid, localWays, mostlyCovered 
 import { FLOW_COLORS, FLOW_SOURCE_LAYER, TOMTOM_FLOW_DOCS_URL, flowBand } from './ga-traffic-flow/flow';
 import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_FLOW_SOURCE, enableSegmentReadout } from './ga-traffic-flow-layer';
 import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
-import { BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
+import { ASPHALT_FULL_ZOOM, BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
 import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
 import { BEAM_ALPHA, beamMesh, isNight, nightLampMesh } from './vehicle-lights';
@@ -260,7 +260,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
   const drawFlow = (tt: ReturnType<typeof tomtomFlowLines>): BridgedLine[] => {
     const lifted = levelSharedDecks(tt.lines.map((l) => bridgeLine(bridges, l, terrainAt)));
     const color = (i: number) => FLOW_COLORS[flowBand(tt.flows[i].level, tt.flows[i].closed)];
-    const stripes = lifted.flatMap((b, i) => (b.onBridge ? flowStripePolygons(b, color(i), undefined, terrainAt, true) : []));
+    const stripes = map.getZoom() >= ASPHALT_FULL_ZOOM ? [] : lifted.flatMap((b, i) => (b.onBridge ? flowStripePolygons(b, color(i), undefined, terrainAt, true) : []));
     setBridgeDecks(map, [...osmDecks, ...stripes]);
     if (tt.lines.length)
       setFlowGround(map, lifted.flatMap((b, i) => groundRuns(b).map((coordinates) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { color: color(i) } }))));
