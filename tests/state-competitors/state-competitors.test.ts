@@ -101,3 +101,43 @@ test('state competitors: a metric shared by two pillars counts once in the whole
   assert.deepEqual(al.aheadOfGeorgia['sector-construction'], { ahead: 0, compared: 1 });
   assert.deepEqual(al.aheadAll, { ahead: 1, compared: 2 });
 });
+
+import { briefFor, type Opportunity } from '../../lib/state-competitors';
+
+const opp = (o: Partial<Opportunity>): Opportunity => ({ state: 'TX', name: 'Texas', pillar: 'sector-construction', metric: 'construction:yoy', label: 'Construction jobs, 1-yr change (QCEW)', unit: '%', value: 4.2, georgia: 0.6, gap: 3.6, period: '2026 Q1', source: 'QCEW', action: '', stateRank: 3, georgiaRank: 40, compared: 52, ...o });
+
+test('briefFor builds a strong, sourced brief with 3 steps from the measured gap', () => {
+  const b = briefFor(opp({}));
+  assert.equal(b.strength, 'Strong');
+  assert.equal(b.steps.length, 3);
+  assert.match(b.why, /Texas 4\.2 vs Georgia 0\.6/);
+  assert.match(b.why, /ranks 3 of 52; Georgia ranks 40 of 52/);
+  assert.match(b.why, /BLS QCEW, 2026 Q1/);
+  assert.match(b.target, /construction/);
+  assert.ok(b.caveats.some((c) => /unverified/.test(c)));
+});
+
+test('briefFor flags narrow gaps as possibly within sampling error', () => {
+  const b = briefFor(opp({ gap: 0.2, value: 0.8 }));
+  assert.equal(b.strength, 'Narrow');
+  assert.ok(b.caveats.some((c) => /sampling error/.test(c)));
+});
+
+test('briefFor picks LQ, unemployment and CES templates and caveats', () => {
+  assert.match(briefFor(opp({ metric: 'mfgLq', unit: 'x', value: 1.8, georgia: 1.07, gap: 0.73 })).steps[0], /LQ: 1\.8x/);
+  const u = briefFor(opp({ metric: 'unempRate', source: 'LAUS', value: 2.1, georgia: 3.3, gap: 1.2 }));
+  assert.ok(u.caveats.some((c) => /tighter/.test(c)));
+  const c = briefFor(opp({ metric: 'finance:ces12m', source: 'CES', period: '2026-10' }));
+  assert.match(c.target, /financial activities/);
+  assert.ok(c.caveats.some((x) => /preliminary/.test(x)));
+});
+
+test('opportunities carry state rank, Georgia rank and comparison count', () => {
+  const rows = scoreStates([
+    { code: 'GA', name: 'Georgia', fips: '13', metrics: { unempRate: 3.3 } },
+    { code: 'TX', name: 'Texas', fips: '48', metrics: { unempRate: 2.0 } },
+    { code: 'OH', name: 'Ohio', fips: '39', metrics: { unempRate: 4.0 } },
+  ]);
+  const o = opportunities(rows, { LAUS: '2026-10', CES: '', QCEW: '' }).find((x) => x.metric === 'unempRate')!;
+  assert.deepEqual([o.stateRank, o.georgiaRank, o.compared], [1, 2, 3]);
+});

@@ -25,10 +25,18 @@ const CES_SECTOR_FILES = SECTORS.flatMap((s) => (s.ces ? [s.ces] : []));
 
 let lastGood: { at: number; body: Record<string, unknown> } | null = null;
 
-async function text(url: string, ms = 30_000): Promise<string> {
-  const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(ms), cache: "no-store" });
-  if (!r.ok) throw new Error(`${new URL(url).pathname.split("/").pop()} HTTP ${r.status}`);
-  return r.text();
+/** One retry after 1.5 s: QCEW occasionally drops single connections under parallel load. */
+async function text(url: string, ms = 30_000, tries = 2): Promise<string> {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(ms), cache: "no-store" });
+      if (!r.ok) throw new Error(`${new URL(url).pathname.split("/").pop()} HTTP ${r.status}`);
+      return await r.text();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await new Promise((res) => setTimeout(res, 1_500));
+    }
+  }
 }
 
 /** Runs tasks with at most `n` in flight, so BLS sees a bounded number of parallel downloads. */

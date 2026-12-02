@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { PILLARS, pillarsOf, type MetricDef, type Opportunity, type Pillar, type StateRow } from "../lib/state-competitors";
+import { briefFor, PILLARS, pillarsOf, type MetricDef, type Opportunity, type Pillar, type StateRow } from "../lib/state-competitors";
 
 interface Source { id: string; name: string; period: string; url: string; file: string }
 interface Board { retrievedAt: string; metrics: MetricDef[]; states: StateRow[]; opportunities: Opportunity[]; sources: Source[]; errors: string[]; stale?: boolean; staleError?: string }
@@ -130,6 +130,7 @@ export default function StateCompetitorBoard() {
               <div className="text-[11px] text-[#cbd5e1]">{o.label}: {fmt(o.value, o.unit)} vs Georgia {fmt(o.georgia, o.unit)}</div>
               <div className="text-[11px] text-[#38bdf8]">{o.action}</div>
               <div className="text-[10px] text-[#64748b]">BLS {o.source} · {o.period}</div>
+              <OpportunityBrief o={o} />
             </div>
           ))}
           {data && cards.length === 0 && <div className="text-xs text-[#94a3b8]">No state beats Georgia on the measured metrics here.</div>}
@@ -165,5 +166,22 @@ export default function StateCompetitorBoard() {
         </div>
       )}
     </section>
+  );
+}
+
+function OpportunityBrief({ o }: { o: Opportunity }) {
+  const b = briefFor(o);
+  const tone = b.strength === "Strong" ? "text-[#10b981]" : b.strength === "Moderate" ? "text-[#f59e0b]" : "text-[#94a3b8]";
+  return (
+    <details className="text-[11px] text-[#cbd5e1]">
+      <summary className="cursor-pointer text-[#94a3b8]">Full brief · <span className={tone}>{b.strength} gap</span> · data grade [{b.dataGrade}]</summary>
+      <div className="mt-1 space-y-1">
+        <div><span className="text-[#94a3b8]">Evidence: </span>{b.why}</div>
+        <div><span className="text-[#94a3b8]">Target: </span>{b.target}</div>
+        <ol className="list-decimal pl-4 space-y-0.5">{b.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+        <div><span className="text-[#94a3b8]">Track: </span>{b.kpi}</div>
+        <ul className="list-disc pl-4 text-[10px] text-[#64748b]">{b.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
+      </div>
+    </details>
   );
 }
