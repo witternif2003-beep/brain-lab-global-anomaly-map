@@ -80,3 +80,24 @@ test('state competitors: the original 3-pillar tab is kept and the live board is
   for (const kept of ['GEORGIA 3-PILLAR ECONOMIC ARCHITECTURE & COMPETITOR EXPLOITATION MATRIX', '3 PILLARS • 7 ALLY STATES', 'EXECUTIVE_PILLAR_STRATEGIES', 'EXPLOITATION ANALYSIS']) assert.ok(page.includes(kept), kept);
   assert.ok(page.includes('<StateCompetitorBoard />'));
 });
+
+import { METRICS, PILLARS, SECTORS, pillarsOf } from '../../lib/state-competitors';
+
+test('state competitors: every NAICS sector is its own pillar and the original 3 come first', () => {
+  assert.deepEqual(PILLARS.slice(0, 3).map((p) => p.id), ['logistics', 'industrial', 'workforce']);
+  assert.equal(PILLARS.length, 3 + SECTORS.length);
+  assert.equal(SECTORS.length, 20);
+  assert.equal(new Set(METRICS.map((m) => m.key)).size, METRICS.length);
+  for (const p of PILLARS) assert.ok(METRICS.some((m) => pillarsOf(m).includes(p.id)), `no metric for ${p.id}`);
+  assert.ok(METRICS.every((m) => m.higherIsBetter === null || (m.action ?? '').length > 0 || !m.key.includes(':')));
+  assert.deepEqual(pillarsOf(METRICS.find((m) => m.key === 'mfgLq')!), ['industrial', 'sector-manufacturing']);
+});
+
+test('state competitors: a metric shared by two pillars counts once in the whole-economy tally', () => {
+  const s = scoreStates([row('GA', { mfgLq: 1, 'construction:yoy': 1 }), row('AL', { mfgLq: 2, 'construction:yoy': 0 })]);
+  const al = s.find((r) => r.code === 'AL')!;
+  assert.deepEqual(al.aheadOfGeorgia.industrial, { ahead: 1, compared: 1 });
+  assert.deepEqual(al.aheadOfGeorgia['sector-manufacturing'], { ahead: 1, compared: 1 });
+  assert.deepEqual(al.aheadOfGeorgia['sector-construction'], { ahead: 0, compared: 1 });
+  assert.deepEqual(al.aheadAll, { ahead: 1, compared: 2 });
+});

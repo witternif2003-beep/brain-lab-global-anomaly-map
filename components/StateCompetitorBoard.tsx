@@ -1,16 +1,14 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import type { MetricDef, Opportunity, Pillar, StateRow } from "../lib/state-competitors";
+import { PILLARS, pillarsOf, type MetricDef, type Opportunity, type Pillar, type StateRow } from "../lib/state-competitors";
 
 interface Source { id: string; name: string; period: string; url: string; file: string }
 interface Board { retrievedAt: string; metrics: MetricDef[]; states: StateRow[]; opportunities: Opportunity[]; sources: Source[]; errors: string[]; stale?: boolean; staleError?: string }
 
 const LAST_KEY = "ga-state-competitors";
-const PILLARS: { id: Pillar; label: string }[] = [
-  { id: "logistics", label: "Pillar I · Logistics" },
-  { id: "industrial", label: "Pillar II · Industrial base" },
-  { id: "workforce", label: "Pillar III · Workforce & health care" },
-];
+type View = Pillar | "all";
+const ORIGINAL = PILLARS.slice(0, 3);
+const SECTOR_PILLARS = PILLARS.slice(3);
 
 const fmt = (v: number | null | undefined, unit: MetricDef["unit"]) =>
   typeof v !== "number" ? "n/a" : unit === "$" ? `$${Math.round(v).toLocaleString()}` : unit === "x" ? `${v.toFixed(2)}×` : `${v.toFixed(1)}%`;
@@ -21,7 +19,7 @@ export default function StateCompetitorBoard() {
   const [data, setData] = useState<Board | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [fromDevice, setFromDevice] = useState(false);
-  const [pillar, setPillar] = useState<Pillar>("logistics");
+  const [pillar, setPillar] = useState<View>("logistics");
   const [state, setState] = useState<string>("ALL");
 
   useEffect(() => {
@@ -50,21 +48,28 @@ export default function StateCompetitorBoard() {
   }, []);
 
   const ga = data?.states.find((s) => s.code === "GA");
-  const metrics = useMemo(() => (data?.metrics ?? []).filter((m) => m.pillar === pillar), [data, pillar]);
+  const defs = useMemo(() => new Map((data?.metrics ?? []).map((m) => [m.key, m])), [data]);
+  const inView = (m: MetricDef | undefined) => !!m && (pillar === "all" || pillarsOf(m).includes(pillar));
+  const metrics = useMemo(() => (pillar === "all" ? [] : (data?.metrics ?? []).filter((m) => pillarsOf(m).includes(pillar))), [data, pillar]);
   const cards = useMemo(() => {
-    const all = (data?.opportunities ?? []).filter((o) => o.pillar === pillar && (state === "ALL" || o.state === state));
-    return all.sort((a, b) => b.gap / Math.max(Math.abs(b.georgia), 1) - a.gap / Math.max(Math.abs(a.georgia), 1)).slice(0, state === "ALL" ? 24 : 50);
-  }, [data, pillar, state]);
+    const all = (data?.opportunities ?? []).filter((o) => inView(defs.get(o.metric)) && (state === "ALL" || o.state === state));
+    return all.sort((a, b) => b.gap / Math.max(Math.abs(b.georgia), 1) - a.gap / Math.max(Math.abs(a.georgia), 1)).slice(0, state === "ALL" ? 24 : 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, defs, pillar, state]);
+  const tally = (s: StateRow) => (pillar === "all" ? s.aheadAll : s.aheadOfGeorgia[pillar]) ?? { ahead: 0, compared: 0 };
   const leaders = useMemo(
-    () => [...(data?.states ?? [])].filter((s) => s.code !== "GA").sort((a, b) => b.aheadOfGeorgia[pillar].ahead - a.aheadOfGeorgia[pillar].ahead || a.name.localeCompare(b.name)),
+    () => [...(data?.states ?? [])].filter((s) => s.code !== "GA").sort((a, b) => tally(b).ahead - tally(a).ahead || a.name.localeCompare(b.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, pillar],
   );
+  const gaScored = useMemo(() => (data?.metrics ?? []).filter((m) => m.higherIsBetter !== null && typeof ga?.metrics[m.key] === "number"), [data, ga]);
+  const gaTop10 = gaScored.filter((m) => (ga?.ranks[m.key] ?? 99) <= 10).length;
 
   return (
     <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-6 space-y-4" aria-label="Live state competitor board">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-[10px] text-[#38bdf8] tracking-widest">ADDED · LIVE BLS DATA · ALL 50 STATES + DC + PUERTO RICO</div>
+          <div className="text-[10px] text-[#38bdf8] tracking-widest">ADDED · LIVE BLS DATA · ALL 50 STATES + DC + PUERTO RICO · {PILLARS.length} PILLARS</div>
           <h2 className="text-white font-bold text-base sm:text-lg">Competitor opportunity board: where each state beats Georgia</h2>
           <p className="text-[#94a3b8] text-xs mt-1">
             Computed from the newest U.S. Bureau of Labor Statistics releases. BLS publishes monthly (jobs, unemployment) and quarterly (industry
@@ -80,18 +85,31 @@ export default function StateCompetitorBoard() {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {PILLARS.map((p) => (
+        <button onClick={() => setPillar("all")} className={`px-3 py-1.5 rounded-lg text-xs border ${pillar === "all" ? "border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/10" : "border-white/10 text-[#94a3b8]"}`}>
+          Whole economy
+        </button>
+        {ORIGINAL.map((p) => (
           <button key={p.id} onClick={() => setPillar(p.id)} className={`px-3 py-1.5 rounded-lg text-xs border ${pillar === p.id ? "border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/10" : "border-white/10 text-[#94a3b8]"}`}>
             {p.label}
           </button>
         ))}
+        <select value={SECTOR_PILLARS.some((p) => p.id === pillar) ? pillar : ""} onChange={(e) => e.target.value && setPillar(e.target.value as Pillar)} className={`px-2 py-1.5 rounded-lg text-xs bg-[#0b1220] border ${SECTOR_PILLARS.some((p) => p.id === pillar) ? "border-[#38bdf8] text-[#38bdf8]" : "border-white/10 text-white"}`} aria-label="Industry pillar">
+          <option value="">Industry pillars ({SECTOR_PILLARS.length})…</option>
+          {SECTOR_PILLARS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
         <select value={state} onChange={(e) => setState(e.target.value)} className="px-2 py-1.5 rounded-lg text-xs bg-[#0b1220] border border-white/10 text-white" aria-label="Competitor state">
           <option value="ALL">All competitor states</option>
           {(data?.states ?? []).filter((s) => s.code !== "GA").map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
         </select>
       </div>
 
-      {ga && (
+      {ga && pillar === "all" && (
+        <div className="glass-card rounded-lg border border-white/10 p-2.5 text-xs text-[#cbd5e1]">
+          Georgia ranks in the top 10 on {gaTop10} of {gaScored.length} scored measures across all {PILLARS.length} pillars. Cards below are the largest gaps anywhere in the economy.
+        </div>
+      )}
+
+      {ga && pillar !== "all" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {metrics.map((m) => (
             <div key={m.key} className="glass-card rounded-lg border border-white/10 p-2.5">
@@ -114,12 +132,12 @@ export default function StateCompetitorBoard() {
               <div className="text-[10px] text-[#64748b]">BLS {o.source} · {o.period}</div>
             </div>
           ))}
-          {data && cards.length === 0 && <div className="text-xs text-[#94a3b8]">No state beats Georgia on this pillar&apos;s measured metrics.</div>}
+          {data && cards.length === 0 && <div className="text-xs text-[#94a3b8]">No state beats Georgia on the measured metrics here.</div>}
         </div>
       </div>
 
       <details className="text-xs">
-        <summary className="cursor-pointer text-[#94a3b8]">All states, this pillar ({leaders.length}) · metrics ahead of Georgia</summary>
+        <summary className="cursor-pointer text-[#94a3b8]">All states, {pillar === "all" ? "whole economy" : "this pillar"} ({leaders.length}) · measures ahead of Georgia</summary>
         <div className="overflow-x-auto mt-2">
           <table className="w-full text-[11px]">
             <thead><tr className="text-[#94a3b8] text-left"><th className="p-1">State</th><th className="p-1">Ahead</th>{metrics.map((m) => <th key={m.key} className="p-1">{m.label}</th>)}</tr></thead>
@@ -128,7 +146,7 @@ export default function StateCompetitorBoard() {
               {leaders.map((s) => (
                 <tr key={s.code} className="text-[#cbd5e1] border-t border-white/5">
                   <td className="p-1">{s.name}</td>
-                  <td className="p-1">{s.aheadOfGeorgia[pillar].ahead}/{s.aheadOfGeorgia[pillar].compared}</td>
+                  <td className="p-1">{tally(s).ahead}/{tally(s).compared}</td>
                   {metrics.map((m) => <td key={m.key} className="p-1">{fmt(s.metrics[m.key], m.unit)}</td>)}
                 </tr>
               ))}

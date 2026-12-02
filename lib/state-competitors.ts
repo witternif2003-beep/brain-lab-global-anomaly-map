@@ -1,5 +1,5 @@
 /**
- * Georgia vs every other state on the three pillars, from keyless BLS releases:
+ * Georgia vs every other state on the three original pillars plus every NAICS sector, from keyless BLS releases:
  * - LAUS (unemployment rate, labour-force participation), monthly, seasonally adjusted.
  * - CES state employment (total nonfarm, manufacturing, transportation & utilities), monthly, seasonally adjusted.
  * - QCEW (private employment, year-over-year change and location quotient by sector), quarterly.
@@ -23,10 +23,46 @@ export const STATE_NAMES: Record<string, string> = {
 /** 50 states, DC and Puerto Rico: the jurisdictions all three BLS programmes publish. */
 export const COMPARED = Object.keys(STATE_NAMES).map((code) => ({ code, fips: JURISDICTION_REFERENCE[code].fips, name: STATE_NAMES[code] }));
 
-export type MetricKey = 'unempRate' | 'lfpr' | 'nonfarm12m' | 'mfg12m' | 'transUtil12m' | 'twEmpYoY' | 'twLq' | 'mfgEmpYoY' | 'mfgLq' | 'hcEmpYoY' | 'hcLq' | 'avgWeeklyWage';
-export type Pillar = 'logistics' | 'industrial' | 'workforce';
+type BaseKey = 'unempRate' | 'lfpr' | 'nonfarm12m' | 'mfg12m' | 'transUtil12m' | 'twEmpYoY' | 'twLq' | 'mfgEmpYoY' | 'mfgLq' | 'hcEmpYoY' | 'hcLq' | 'avgWeeklyWage';
+export type MetricKey = BaseKey | `${string}:${'yoy' | 'lq' | 'wage' | 'ces12m'}`;
+export type Pillar = 'logistics' | 'industrial' | 'workforce' | `sector-${string}`;
 
-export interface MetricDef { key: MetricKey; label: string; unit: '%' | 'pp' | 'x' | '$'; pillar: Pillar; higherIsBetter: boolean | null; source: 'LAUS' | 'CES' | 'QCEW' }
+export interface MetricDef { key: MetricKey; label: string; unit: '%' | 'pp' | 'x' | '$'; pillar: Pillar; higherIsBetter: boolean | null; source: 'LAUS' | 'CES' | 'QCEW'; action?: string; alsoIn?: Pillar[] }
+
+/**
+ * Every private NAICS sector (QCEW, own_code 5) plus government (CES only), each its own pillar. A CES supersector is attached to
+ * one sector and labelled with its full supersector name. `aliases` reuse the original three pillars' metrics instead of duplicating them.
+ */
+export interface Sector { id: string; label: string; qcew?: string; ces?: { file: string; code: string; label: string }; aliases?: { yoy?: BaseKey; lq?: BaseKey; ces12m?: BaseKey } }
+export const SECTORS: Sector[] = [
+  { id: 'agriculture', label: 'Agriculture, forestry & fishing', qcew: '11' },
+  { id: 'mining', label: 'Mining, quarrying, oil & gas', qcew: '21', ces: { file: 'sm.data.60.MiningAndLogging.Current', code: '10000000', label: 'Mining & logging' } },
+  { id: 'utilities', label: 'Utilities', qcew: '22' },
+  { id: 'construction', label: 'Construction', qcew: '23', ces: { file: 'sm.data.62.Construction.Current', code: '20000000', label: 'Construction' } },
+  { id: 'manufacturing', label: 'Manufacturing', qcew: '31_33', aliases: { yoy: 'mfgEmpYoY', lq: 'mfgLq', ces12m: 'mfg12m' } },
+  { id: 'wholesale', label: 'Wholesale trade', qcew: '42', ces: { file: 'sm.data.67.WholesaleTrade.Current', code: '41000000', label: 'Wholesale trade' } },
+  { id: 'retail', label: 'Retail trade', qcew: '44_45', ces: { file: 'sm.data.68.RetailTrade.Current', code: '42000000', label: 'Retail trade' } },
+  { id: 'transportation', label: 'Transportation & warehousing', qcew: '48_49', aliases: { yoy: 'twEmpYoY', lq: 'twLq', ces12m: 'transUtil12m' } },
+  { id: 'information', label: 'Information, media & telecom', qcew: '51', ces: { file: 'sm.data.70.Information.Current', code: '50000000', label: 'Information' } },
+  { id: 'finance', label: 'Finance & insurance', qcew: '52', ces: { file: 'sm.data.71.FinancialActivities.Current', code: '55000000', label: 'Financial activities (incl. real estate)' } },
+  { id: 'realestate', label: 'Real estate & rental', qcew: '53' },
+  { id: 'professional', label: 'Professional, scientific & technical', qcew: '54', ces: { file: 'sm.data.72.ProfBusSrvc.Current', code: '60000000', label: 'Professional & business services' } },
+  { id: 'management', label: 'Corporate headquarters (management of companies)', qcew: '55' },
+  { id: 'admin', label: 'Administrative & support services', qcew: '56' },
+  { id: 'education', label: 'Private education', qcew: '61', ces: { file: 'sm.data.73.EduHealthSrvc.Current', code: '65000000', label: 'Private education & health services' } },
+  { id: 'healthcare', label: 'Health care & social assistance', qcew: '62', aliases: { yoy: 'hcEmpYoY', lq: 'hcLq' } },
+  { id: 'arts', label: 'Arts, entertainment & recreation', qcew: '71', ces: { file: 'sm.data.74.LeisureAndHospitality.Current', code: '70000000', label: 'Leisure & hospitality' } },
+  { id: 'food', label: 'Accommodation & food services', qcew: '72' },
+  { id: 'other', label: 'Other services', qcew: '81', ces: { file: 'sm.data.75.OtherServices.Current', code: '80000000', label: 'Other services' } },
+  { id: 'government', label: 'Government (federal, state & local)', ces: { file: 'sm.data.76.Government.Current', code: '90000000', label: 'Government' } },
+];
+
+export const PILLARS: { id: Pillar; label: string }[] = [
+  { id: 'logistics', label: 'Pillar I · Logistics' },
+  { id: 'industrial', label: 'Pillar II · Industrial base' },
+  { id: 'workforce', label: 'Pillar III · Workforce & health care' },
+  ...SECTORS.map((s) => ({ id: `sector-${s.id}` as Pillar, label: s.label })),
+];
 
 /** `higherIsBetter: null` = shown but not scored (higher wages help workers and cost employers). */
 export const METRICS: MetricDef[] = [
@@ -42,7 +78,25 @@ export const METRICS: MetricDef[] = [
   { key: 'hcEmpYoY', label: 'Health care & social assistance jobs, 1-yr change', unit: '%', pillar: 'workforce', higherIsBetter: true, source: 'QCEW' },
   { key: 'hcLq', label: 'Health care concentration (LQ)', unit: 'x', pillar: 'workforce', higherIsBetter: null, source: 'QCEW' },
   { key: 'avgWeeklyWage', label: 'Average weekly private wage', unit: '$', pillar: 'workforce', higherIsBetter: null, source: 'QCEW' },
+  ...SECTORS.flatMap((s): MetricDef[] => {
+    const pillar = `sector-${s.id}` as Pillar;
+    const lower = s.label.toLowerCase();
+    const out: MetricDef[] = [];
+    if (s.qcew && !s.aliases?.yoy) out.push({ key: `${s.id}:yoy`, label: `${s.label} jobs, 1-yr change (QCEW)`, unit: '%', pillar, higherIsBetter: true, source: 'QCEW', action: `Recruit ${lower} employers with faster sector hiring than Georgia` });
+    if (s.qcew && !s.aliases?.lq) out.push({ key: `${s.id}:lq`, label: `${s.label} concentration (LQ)`, unit: 'x', pillar, higherIsBetter: true, source: 'QCEW', action: `Market the deeper ${lower} workforce to firms choosing between this state and Georgia` });
+    if (s.ces && !s.aliases?.ces12m) out.push({ key: `${s.id}:ces12m`, label: `${s.ces.label} jobs, 12-mo change (CES)`, unit: '%', pillar, higherIsBetter: true, source: 'CES', action: `Lead ${s.ces.label.toLowerCase()} prospect pitches with faster recent hiring than Georgia` });
+    if (s.qcew) out.push({ key: `${s.id}:wage`, label: `${s.label} average weekly wage`, unit: '$', pillar, higherIsBetter: null, source: 'QCEW' });
+    return out;
+  }),
 ];
+
+for (const s of SECTORS) for (const k of Object.values(s.aliases ?? {})) {
+  const m = METRICS.find((x) => x.key === k)!;
+  (m.alsoIn ??= []).push(`sector-${s.id}` as Pillar);
+}
+
+/** Every pillar a metric is shown under (its own plus any sector pillar that reuses it). */
+export const pillarsOf = (m: MetricDef): Pillar[] => [m.pillar, ...(m.alsoIn ?? [])];
 
 export interface Obs { period: string; value: number; prior: number | null; preliminary: boolean }
 
@@ -100,17 +154,17 @@ export function parseQcewStates(csv: string): Map<string, QcewState> {
 }
 
 export const lausId = (fips: string, measure: '03' | '08') => `LASST${fips}00000000000${measure}`;
-export const cesId = (fips: string, industry: '00000000' | '30000000' | '43000000') => `SMS${fips}00000${industry}01`;
+export const cesId = (fips: string, industry: string) => `SMS${fips}00000${industry}01`;
 
 export const pctChange = (o: Obs | undefined): number | null =>
   o && o.prior !== null && o.prior !== 0 ? Math.round(((o.value - o.prior) / o.prior) * 1000) / 10 : null;
 
-export interface StateRow { code: string; name: string; fips: string; metrics: Partial<Record<MetricKey, number | null>>; ranks: Partial<Record<MetricKey, number>>; aheadOfGeorgia: Record<Pillar, { ahead: number; compared: number }> }
+export interface StateRow { code: string; name: string; fips: string; metrics: Partial<Record<MetricKey, number | null>>; ranks: Partial<Record<MetricKey, number>>; aheadOfGeorgia: Record<Pillar, { ahead: number; compared: number }>; aheadAll: { ahead: number; compared: number } }
 
 /** Ranks every scored and unscored metric (1 = best, or highest when unscored) and counts metrics where each state beats Georgia. */
-export function scoreStates(rows: Omit<StateRow, 'ranks' | 'aheadOfGeorgia'>[]): StateRow[] {
+export function scoreStates(rows: Omit<StateRow, 'ranks' | 'aheadOfGeorgia' | 'aheadAll'>[]): StateRow[] {
   const ga = rows.find((r) => r.code === 'GA');
-  const ranked = rows.map((r) => ({ ...r, ranks: {} as StateRow['ranks'], aheadOfGeorgia: { logistics: { ahead: 0, compared: 0 }, industrial: { ahead: 0, compared: 0 }, workforce: { ahead: 0, compared: 0 } } }));
+  const ranked = rows.map((r) => ({ ...r, ranks: {} as StateRow['ranks'], aheadOfGeorgia: Object.fromEntries(PILLARS.map((p) => [p.id, { ahead: 0, compared: 0 }])) as StateRow['aheadOfGeorgia'], aheadAll: { ahead: 0, compared: 0 } }));
   for (const m of METRICS) {
     const have = ranked.filter((r) => typeof r.metrics[m.key] === 'number');
     have.sort((a, b) => (m.higherIsBetter === false ? a.metrics[m.key]! - b.metrics[m.key]! : b.metrics[m.key]! - a.metrics[m.key]!));
@@ -120,8 +174,12 @@ export function scoreStates(rows: Omit<StateRow, 'ranks' | 'aheadOfGeorgia'>[]):
     for (const r of have) {
       if (r.code === 'GA') continue;
       const v = r.metrics[m.key]!;
-      r.aheadOfGeorgia[m.pillar].compared++;
-      if (m.higherIsBetter ? v > g : v < g) r.aheadOfGeorgia[m.pillar].ahead++;
+      const ahead = m.higherIsBetter ? v > g : v < g;
+      for (const p of [...pillarsOf(m), 'all' as const]) {
+        const c = p === 'all' ? r.aheadAll : r.aheadOfGeorgia[p];
+        c.compared++;
+        if (ahead) c.ahead++;
+      }
     }
   }
   return ranked;
@@ -140,7 +198,7 @@ export function qcewCandidates(now: Date, n = 6): { year: number; qtr: number }[
   return out;
 }
 
-const ACTIONS: Record<MetricKey, string> = {
+const ACTIONS: Record<BaseKey, string> = {
   twEmpYoY: 'Pitch distribution, 3PL and port-dependent shippers on faster logistics hiring',
   twLq: 'Market the deeper logistics labour pool to site selectors weighing Savannah-area sites',
   transUtil12m: 'Lead with recent transportation & utilities job gains in freight and data-centre prospecting',
@@ -170,7 +228,7 @@ export function opportunities(rows: StateRow[], periods: Record<MetricDef['sourc
       if (m.higherIsBetter === null || typeof v !== 'number' || typeof g !== 'number') continue;
       const gap = m.higherIsBetter ? v - g : g - v;
       if (gap <= 0) continue;
-      out.push({ state: r.code, name: r.name, pillar: m.pillar, metric: m.key, label: m.label, unit: m.unit, value: v, georgia: g, gap: Math.round(gap * 100) / 100, period: periods[m.source], source: m.source, action: ACTIONS[m.key] });
+      out.push({ state: r.code, name: r.name, pillar: m.pillar, metric: m.key, label: m.label, unit: m.unit, value: v, georgia: g, gap: Math.round(gap * 100) / 100, period: periods[m.source], source: m.source, action: m.action ?? ACTIONS[m.key as BaseKey] ?? '' });
     }
   }
   return out;
