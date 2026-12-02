@@ -8,6 +8,7 @@ import FbiDataSection from "../../components/fbi/FbiDataSection";
 import React, { useState, useEffect } from "react";
 import GodsEyeMap from "../../components/GodsEyeMap";
 import VisitorTally from "../../components/VisitorTally";
+import GsipConformancePanel from "../../components/gsip/GsipConformancePanel";
 import PageEmblemHeader from "../../components/PageEmblemHeader";
 import { GODSEYE_INTEL_LAYERS } from "../../lib/godseye-layers";
 import { gaFeedStatuses, etClock, type GaFeedStatus } from "../../lib/ga-live-status";
@@ -67,6 +68,7 @@ export default function GodsEyeTelemetryPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
       <VisitorTally />
+      <GsipConformancePanel />
 
       {/* DEDICATED FBI CAPABILITIES & RESTRICTED SYSTEMS PANEL — NSA ADMIN MODE */}
       <div id="fbi-capabilities" className="w-full scroll-mt-24">

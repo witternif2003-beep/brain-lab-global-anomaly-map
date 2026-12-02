@@ -1,3 +1,4 @@
+import { datumMix } from '../../../../../../lib/ga-terrain/datum';
 import { AWS_MAX_Z, AWS_TERRARIUM, GA_TERRAIN_MAX_Z, GA_TERRAIN_MIN_Z, inGeorgiaBbox, renderTerrainTile, tileBounds } from '../../../../../../lib/ga-terrain/tiler';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ z: stri
   try {
     const { png, stats } = await renderTerrainTile(z, x, y);
     const total = stats.onemeter + stats.aws;
+    const mix = datumMix(stats);
     return new Response(png as unknown as BodyInit, {
       headers: {
         'Content-Type': 'image/png',
@@ -26,6 +28,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ z: stri
         'X-GA-Terrain-1m-Fraction': (total ? stats.onemeter / total : 0).toFixed(4),
         'X-GA-Terrain-Overview': String(stats.level),
         'X-GA-Terrain-Sources': stats.sources.slice(0, 8).join(',') || 'aws-terrarium',
+        'X-GA-Terrain-Vertical-Datum': String(mix.declared),
+        'X-GA-Terrain-Datum-Mixed': String(mix.mixed),
+        'X-GA-Terrain-Off-Datum-Fraction': mix.offDatumFraction.toFixed(4),
         'X-GA-Terrain-Errors': String(stats.errors.length),
         'X-GA-Terrain-Ms': String(Math.round(performance.now() - t0)),
       },

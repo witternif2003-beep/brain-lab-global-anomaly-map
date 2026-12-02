@@ -16,7 +16,7 @@ export const AWS_TERRARIUM_TILES =
 export const GA_1M_TERRAIN_PATH = "/api/ga-terrain/{z}/{x}/{y}.png";
 export const GA_1M_TERRAIN_MAXZOOM = 17;
 export const GA_1M_TERRAIN_ATTRIBUTION =
-  '<a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP 1 m</a> (GA) · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> — Mapzen/AWS';
+  '<a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP 1 m</a> (GA, NAVD88) · <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> — Mapzen/AWS (EGM96)';
 export function ga1mTerrainTiles(): string {
   return (typeof window === "undefined" ? "" : window.location.origin) + GA_1M_TERRAIN_PATH;
 }
