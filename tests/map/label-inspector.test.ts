@@ -18,8 +18,8 @@ test('labels without a name still get a card, and HTML in attributes is escaped'
   assert.ok(html.includes('&lt;img'));
 });
 
-test('road overlay is metre-true from z16: a 3-lane Interstate carriageway is 15.2 m on the ground', () => {
-  assert.ok(Math.abs(ROAD_WIDTH_M.motorway - 15.24) < 0.01);
+test('road overlay is metre-true from z14: a 3-lane Interstate carriageway is 36 ft (11.0 m) of travel lanes on the ground', () => {
+  assert.ok(Math.abs(ROAD_WIDTH_M.motorway - 36 * 0.3048) < 1e-9);
   assert.ok(Math.abs(M_PER_PX_Z16 - 1.0046) < 0.001);
   for (const z of [16, 18, 20, 22]) {
     const groundM = roadPxAt('motorway', z) * M_PER_PX_Z16 / 2 ** (z - 16);

@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { BRIDGE_DECK_MIN_ZOOM, M_PER_PX_Z16 } from './ga-roads-overlay';
+import { BRIDGE_DECK_MIN_ZOOM, M_PER_PX_Z16, ROAD_LANES } from './ga-roads-overlay';
 
 /**
  * Street-zoom pavement markings drawn on the OpenMapTiles road lines, following MUTCD 2009 Part 3
@@ -14,15 +14,8 @@ export const LINE_W_M = 5 / 12 * FT; // 5 in, mid of MUTCD's 4-6 in
 export const DOUBLE_GAP_M = 4 / 12 * FT; // space between the two lines of a double yellow (estimate)
 export const DASH = [10 / (LINE_W_M / FT), 30 / (LINE_W_M / FT)];
 
-/** Assumed lanes: `oneway` = lanes in the one direction of a one-way line; `twoWay` = total lanes on a two-way line. */
-export const LANES: Record<string, { laneFt: number; oneway: number; twoWay: number }> = {
-  motorway: { laneFt: 12, oneway: 3, twoWay: 4 },
-  trunk: { laneFt: 12, oneway: 2, twoWay: 4 },
-  primary: { laneFt: 12, oneway: 2, twoWay: 4 },
-  secondary: { laneFt: 12, oneway: 2, twoWay: 2 },
-  tertiary: { laneFt: 11, oneway: 1, twoWay: 2 },
-  minor: { laneFt: 10, oneway: 1, twoWay: 2 },
-};
+/** Assumed lanes (shared with the asphalt width in lib/ga-roads-overlay.ts ROAD_LANES); service roads carry no markings. */
+export const LANES: Record<string, { laneFt: number; oneway: number; twoWay: number }> = Object.fromEntries(Object.entries(ROAD_LANES).filter(([c]) => c !== 'service'));
 export const MARKED_CLASSES = Object.keys(LANES);
 
 export interface MarkingLine { kind: 'edge-right' | 'edge-left' | 'centre' | 'lane'; color: 'white' | 'yellow'; offsetM: number; gapM: number; dashed: boolean }

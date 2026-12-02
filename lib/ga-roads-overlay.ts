@@ -6,26 +6,32 @@ export const GA_ROAD_LAYERS = ['ga-roads-casing', 'ga-roads-line'] as const;
 
 const FT = 0.3048;
 /**
- * Paved width in metres of one OpenMapTiles road line, so at street zoom the overlay covers the road in the imagery.
- * Motorway/trunk lines are one carriageway each way: FHWA's Interstate minimum is 12-ft lanes, a 10-ft right and a 4-ft
- * left shoulder (fhwa.dot.gov/programadmin/interstate.cfm); 3 lanes are assumed for motorways and 2 for trunks.
- * Other classes are two-way lines with typical lane counts. OpenMapTiles has no lane count, so these are class estimates.
+ * Travel-lane counts and widths (ft) per OpenMapTiles class: `oneway` = lanes on a one-way line (one carriageway of a
+ * divided road), `twoWay` = total lanes on a two-way line. OpenMapTiles has no lane count, so these are class estimates;
+ * the lane markings (lib/road-markings.ts) use the same table so the asphalt ends exactly at the edge lines.
  */
-export const ROAD_WIDTH_M: Record<string, number> = {
-  motorway: (3 * 12 + 10 + 4) * FT,
-  trunk: (2 * 12 + 10 + 4) * FT,
-  primary: (4 * 12 + 2 * 4) * FT,
-  secondary: (2 * 12 + 2 * 4) * FT,
-  tertiary: (2 * 11 + 2 * 2) * FT,
-  minor: 2 * 10 * FT,
-  service: 12 * FT,
+export const ROAD_LANES: Record<string, { laneFt: number; oneway: number; twoWay: number }> = {
+  motorway: { laneFt: 12, oneway: 3, twoWay: 4 },
+  trunk: { laneFt: 12, oneway: 2, twoWay: 4 },
+  primary: { laneFt: 12, oneway: 2, twoWay: 4 },
+  secondary: { laneFt: 12, oneway: 2, twoWay: 2 },
+  tertiary: { laneFt: 11, oneway: 1, twoWay: 2 },
+  minor: { laneFt: 10, oneway: 1, twoWay: 2 },
+  service: { laneFt: 12, oneway: 1, twoWay: 1 },
 };
+/** Travel-way width in metres, lanes only (no shoulders, curbs or casing), for a one-way or two-way line of a class. */
+export const roadWidthM = (cls: string, oneway: boolean): number => { const l = ROAD_LANES[cls] ?? ROAD_LANES.minor; return (oneway ? l.oneway : l.twoWay) * l.laneFt * FT; };
+/** Typical line width per class: motorway/trunk are mapped as one line per carriageway, the rest as two-way lines. */
+export const ROAD_WIDTH_M: Record<string, number> = Object.fromEntries(Object.keys(ROAD_LANES).map((c) => [c, roadWidthM(c, c === 'motorway' || c === 'trunk')]));
 /** Ground metres per CSS pixel at zoom 16 for MapLibre's 512 px tiles, at Georgia's mid-latitude (32.7°N). */
 export const M_PER_PX_Z16 = (40_075_016.686 * Math.cos((32.7 * Math.PI) / 180)) / (512 * 2 ** 16);
-export const roadPxAt = (cls: string, zoom: number) => ((ROAD_WIDTH_M[cls] ?? ROAD_WIDTH_M.minor) / M_PER_PX_Z16) * 2 ** (zoom - 16);
-const metric = (z: number, k: number) => ['match', ['get', 'class'], ...Object.keys(ROAD_WIDTH_M).flatMap((c) => [c, roadPxAt(c, z) * k]), roadPxAt('minor', z) * k];
-/** Pixel widths up to z14 (unchanged), then true ground width from z16 (exponential base 2 keeps it metre-exact between stops). */
-const width = (k: number) => ['interpolate', ['exponential', 2], ['zoom'], 8, ['match', ['get', 'class'], ['motorway', 'trunk'], 1.2 * k, 'primary', 0.8 * k, 0.3 * k], 14, ['match', ['get', 'class'], ['motorway', 'trunk'], 4 * k, 'primary', 3 * k, ['secondary', 'tertiary'], 2.2 * k, 1.2 * k], 16, metric(16, k === 1 ? 1 : 1.12), 22, metric(22, k === 1 ? 1 : 1.12)] as never;
+export const roadPxAt = (cls: string, zoom: number, oneway = cls === 'motorway' || cls === 'trunk') => (roadWidthM(cls, oneway) / M_PER_PX_Z16) * 2 ** (zoom - 16);
+const ONEWAY = ['==', ['to-number', ['get', 'oneway'], 0], 1];
+const metric = (z: number) => ['match', ['get', 'class'], ...Object.keys(ROAD_LANES).flatMap((c) => [c, ['case', ONEWAY, roadPxAt(c, z, true), roadPxAt(c, z, false)]]), ['case', ONEWAY, roadPxAt('minor', z, true), roadPxAt('minor', z, false)]];
+/** Thin pixel lines at statewide zooms, then the true travel-way width from z14 (exponential base 2 keeps it metre-exact). */
+const width = (k: number) => ['interpolate', ['exponential', 2], ['zoom'], 8, ['match', ['get', 'class'], ['motorway', 'trunk'], 1.2 * k, 'primary', 0.8 * k, 0.3 * k], 14, metric(14), 22, metric(22)] as never;
+/** The dark outline only helps at statewide zooms; it fades out by this zoom so nothing is drawn outside the travel way. */
+export const CASING_MAX_ZOOM = 14;
 export const ROAD_CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'] as const;
 /** From this zoom OSM road bridges are drawn as 3D decks (lib/traffic-overlay.ts), so the draped line skips them instead of sagging into the valley under the span. */
 export const BRIDGE_DECK_MIN_ZOOM = 13;
@@ -41,7 +47,7 @@ export function addGaRoadOverlay(map: MapLibreMap): void {
   if (!map.getSource(SOURCE)) return;
   const filter = ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'class'], ['literal', ROAD_CLASSES]], ['any', ['<', ['zoom'], BRIDGE_DECK_MIN_ZOOM], ['!=', ['get', 'brunnel'], 'bridge']]] as never;
   if (!map.getLayer('ga-roads-casing')) {
-    map.addLayer({ id: 'ga-roads-casing', type: 'line', source: SOURCE, 'source-layer': 'transportation', minzoom: 8, filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], ASPHALT_FROM_ZOOM, '#0b0e14', ASPHALT_FULL_ZOOM, '#8d8f8c'] as never, 'line-opacity': ['interpolate', ['linear'], ['zoom'], ASPHALT_FROM_ZOOM, 0.55, ASPHALT_FULL_ZOOM, 0.9] as never, 'line-width': width(1.6) } });
+    map.addLayer({ id: 'ga-roads-casing', type: 'line', source: SOURCE, 'source-layer': 'transportation', minzoom: 8, maxzoom: CASING_MAX_ZOOM, filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b0e14', 'line-opacity': ['interpolate', ['linear'], ['zoom'], CASING_MAX_ZOOM - 1, 0.55, CASING_MAX_ZOOM, 0] as never, 'line-width': width(1.6) } });
   }
   if (!map.getLayer('ga-roads-line')) {
     map.addLayer({

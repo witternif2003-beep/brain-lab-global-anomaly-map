@@ -37,7 +37,8 @@ export function gaTrafficFlowStatus(map: MapLibreMap): Promise<FlowStatus> {
 }
 
 export const FLOW_LINE_WIDTH = ['interpolate', ['linear'], ['zoom'], 8, 1.5, 12, 3, 16, 6, 18, 8, 22, 12] as ExpressionSpecification;
-export const FLOW_LINE_OPACITY = 0.85;
+/** Traffic colour shows up to z15 and fades out by z16, where the road is drawn as asphalt at its true width instead. */
+export const FLOW_LINE_OPACITY = ['interpolate', ['linear'], ['zoom'], 15, 0.85, 16, 0] as ExpressionSpecification;
 /** Live flow tiles are re-fetched this often; the minute stamp lets every visitor share one CDN copy per minute. */
 export const FLOW_REFRESH_MS = 60_000;
 
