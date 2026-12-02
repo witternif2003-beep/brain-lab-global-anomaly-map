@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import PageEmblemHeader from "../../components/PageEmblemHeader";
 import { EXECUTIVE_PILLAR_STRATEGIES } from "../../lib/executive-pillar-intel";
 import { ShieldAlert, Layers, Target, Award } from "lucide-react";
+import StateCompetitorBoard from "../../components/StateCompetitorBoard";
 
 export default function ThreePillarsPage() {
   const [selectedPillarId, setSelectedPillarId] = useState<string>("pillar-1-logistics");
@@ -152,6 +153,8 @@ export default function ThreePillarsPage() {
         </div>
 
       </div>
+
+      <StateCompetitorBoard />
 
     </div>
   );

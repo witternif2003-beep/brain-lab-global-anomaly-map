@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { COMPARED, cesId, lausId, opportunities, parseBlsFlat, parseQcewStates, pctChange, qcewCandidates, scoreStates } from '../../lib/state-competitors';
+
+test('state competitors: 50 states + DC + Puerto Rico, FIPS mapped', () => {
+  assert.equal(COMPARED.length, 52);
+  const by = Object.fromEntries(COMPARED.map((s) => [s.code, s.fips]));
+  assert.equal(by.GA, '13'); assert.equal(by.DC, '11'); assert.equal(by.PR, '72'); assert.equal(by.WY, '56');
+  assert.equal(new Set(COMPARED.map((s) => s.fips)).size, 52);
+});
+
+test('state competitors: BLS series ids match the published flat-file ids', () => {
+  assert.equal(lausId('13', '03'), 'LASST130000000000003');
+  assert.equal(lausId('13', '08'), 'LASST130000000000008');
+  assert.equal(cesId('13', '00000000'), 'SMS13000000000000001');
+  assert.equal(cesId('13', '43000000'), 'SMS13000004300000001');
+});
+
+const FLAT = [
+  'series_id\tyear\tperiod\tvalue\tfootnote_codes',
+  'SMS13000000000000001\t2025\tM10\t5000.0\t',
+  'SMS13000000000000001\t2025\tM13\t9999.0\t',
+  'SMS13000000000000001\t2026\tM09\t5040.0\t',
+  'SMS13000000000000001\t2026\tM10\t5050.0\tP',
+  'SMS01000000000000001\t2026\tM10\t-\t',
+  'SMS99000000000000001\t2026\tM10\t1.0\t',
+].join('\n');
+
+test('state competitors: flat file keeps latest month, prior year and preliminary flag; skips M13 and non-numeric', () => {
+  const m = parseBlsFlat(FLAT, new Set(['SMS13000000000000001', 'SMS01000000000000001']));
+  assert.deepEqual(m.get('SMS13000000000000001'), { period: '2026-10', value: 5050, prior: 5000, preliminary: true });
+  assert.equal(m.has('SMS01000000000000001'), false);
+  assert.equal(m.has('SMS99000000000000001'), false);
+  assert.equal(pctChange(m.get('SMS13000000000000001')), 1);
+  assert.equal(pctChange(undefined), null);
+  assert.equal(pctChange({ period: '2026-10', value: 1, prior: null, preliminary: false }), null);
+});
+
+const QH = '"area_fips","own_code","industry_code","disclosure_code","month3_emplvl","avg_wkly_wage","lq_month3_emplvl","oty_month3_emplvl_pct_chg"';
+test('state competitors: QCEW picks private state rows; suppressed rows are null, not zero', () => {
+  const csv = [QH, '"13000","1","48-49","","18680","1309","0.97","1.0"', '"13000","5","48-49","","277985","1338","1.26","-1.3"', '"13121","5","48-49","","1","1","1","1"', '"02000","5","48-49","N","0","0","",""', '"01000","5","48-49","","","900","",""'].join('\n');
+  const m = parseQcewStates(csv);
+  assert.deepEqual(m.get('13'), { employment: 277985, empYoYPct: -1.3, lq: 1.26, avgWeeklyWage: 1338 });
+  assert.deepEqual(m.get('02'), { employment: null, empYoYPct: null, lq: null, avgWeeklyWage: null });
+  assert.equal(m.get('01')!.lq, null);
+  assert.equal(m.size, 3);
+});
+
+test('state competitors: QCEW candidates walk back from the previous quarter', () => {
+  assert.deepEqual(qcewCandidates(new Date('2026-12-01T00:00:00Z'), 3), [{ year: 2026, qtr: 3 }, { year: 2026, qtr: 2 }, { year: 2026, qtr: 1 }]);
+  assert.deepEqual(qcewCandidates(new Date('2026-02-01T00:00:00Z'), 2), [{ year: 2025, qtr: 4 }, { year: 2025, qtr: 3 }]);
+});
+
+const row = (code: string, metrics: Record<string, number | null>) => ({ code, name: code, fips: '00', metrics });
+test('state competitors: ranks tie, lower unemployment wins, missing values never count', () => {
+  const s = scoreStates([
+    row('GA', { unempRate: 3.5, mfg12m: 0.5, hcLq: 1 }),
+    row('TN', { unempRate: 3.0, mfg12m: 0.5, hcLq: 2 }),
+    row('SC', { unempRate: 3.0, mfg12m: null }),
+    row('AL', { unempRate: 4.0, mfg12m: 1.2 }),
+  ]);
+  const by = Object.fromEntries(s.map((r) => [r.code, r]));
+  assert.equal(by.TN.ranks.unempRate, 1); assert.equal(by.SC.ranks.unempRate, 1); assert.equal(by.GA.ranks.unempRate, 3);
+  assert.equal(by.GA.ranks.mfg12m, 2); assert.equal(by.TN.ranks.mfg12m, 2);
+  assert.deepEqual(by.SC.aheadOfGeorgia.workforce, { ahead: 1, compared: 1 });
+  assert.deepEqual(by.SC.aheadOfGeorgia.industrial, { ahead: 0, compared: 0 });
+  assert.deepEqual(by.AL.aheadOfGeorgia.industrial, { ahead: 1, compared: 1 });
+  assert.deepEqual(by.TN.aheadOfGeorgia.industrial, { ahead: 0, compared: 1 });
+
+  const o = opportunities(s, { LAUS: '2026-10', CES: '2026-10', QCEW: '2025 Q4' });
+  assert.deepEqual(o.map((x) => `${x.state}:${x.metric}:${x.gap}`).sort(), ['AL:mfg12m:0.7', 'SC:unempRate:0.5', 'TN:unempRate:0.5']);
+  assert.ok(o.every((x) => x.action.length > 0 && x.period));
+  assert.equal(o.some((x) => x.metric === 'hcLq'), false);
+  assert.deepEqual(opportunities(s.filter((r) => r.code !== 'GA'), { LAUS: '', CES: '', QCEW: '' }), []);
+});
+
+test('state competitors: the original 3-pillar tab is kept and the live board is added', () => {
+  const page = readFileSync(new URL('../../app/three-pillars/page.tsx', import.meta.url), 'utf8');
+  for (const kept of ['GEORGIA 3-PILLAR ECONOMIC ARCHITECTURE & COMPETITOR EXPLOITATION MATRIX', '3 PILLARS • 7 ALLY STATES', 'EXECUTIVE_PILLAR_STRATEGIES', 'EXPLOITATION ANALYSIS']) assert.ok(page.includes(kept), kept);
+  assert.ok(page.includes('<StateCompetitorBoard />'));
+});

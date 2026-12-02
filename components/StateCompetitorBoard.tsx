@@ -1,0 +1,151 @@
+"use client";
+import React, { useEffect, useMemo, useState } from "react";
+import type { MetricDef, Opportunity, Pillar, StateRow } from "../lib/state-competitors";
+
+interface Source { id: string; name: string; period: string; url: string; file: string }
+interface Board { retrievedAt: string; metrics: MetricDef[]; states: StateRow[]; opportunities: Opportunity[]; sources: Source[]; errors: string[]; stale?: boolean; staleError?: string }
+
+const LAST_KEY = "ga-state-competitors";
+const PILLARS: { id: Pillar; label: string }[] = [
+  { id: "logistics", label: "Pillar I · Logistics" },
+  { id: "industrial", label: "Pillar II · Industrial base" },
+  { id: "workforce", label: "Pillar III · Workforce & health care" },
+];
+
+const fmt = (v: number | null | undefined, unit: MetricDef["unit"]) =>
+  typeof v !== "number" ? "n/a" : unit === "$" ? `$${Math.round(v).toLocaleString()}` : unit === "x" ? `${v.toFixed(2)}×` : `${v.toFixed(1)}%`;
+const gapFmt = (o: Opportunity) => (o.unit === "$" ? `$${o.gap}` : o.unit === "x" ? `+${o.gap.toFixed(2)}×` : `${o.gap.toFixed(1)} pts`);
+
+/** Live Georgia-vs-states board from /api/state-competitors (BLS LAUS, CES and QCEW). Added below the original pillar matrix. */
+export default function StateCompetitorBoard() {
+  const [data, setData] = useState<Board | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [fromDevice, setFromDevice] = useState(false);
+  const [pillar, setPillar] = useState<Pillar>("logistics");
+  const [state, setState] = useState<string>("ALL");
+
+  useEffect(() => {
+    let alive = true;
+    try {
+      const saved = localStorage.getItem(LAST_KEY);
+      if (saved) { setData(JSON.parse(saved)); setFromDevice(true); }
+    } catch { /* storage unavailable */ }
+    const load = async (attempt = 0) => {
+      try {
+        const r = await fetch("/api/state-competitors", { signal: AbortSignal.timeout(65_000) });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+        if (!alive) return;
+        setData(j); setErr(null); setFromDevice(false);
+        try { localStorage.setItem(LAST_KEY, JSON.stringify(j)); } catch { /* quota */ }
+      } catch (e) {
+        if (!alive) return;
+        setErr(e instanceof Error ? e.message : String(e));
+        if (attempt < 3) setTimeout(() => load(attempt + 1), [5_000, 15_000, 30_000][attempt]);
+      }
+    };
+    load();
+    const id = setInterval(() => load(), 30 * 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  const ga = data?.states.find((s) => s.code === "GA");
+  const metrics = useMemo(() => (data?.metrics ?? []).filter((m) => m.pillar === pillar), [data, pillar]);
+  const cards = useMemo(() => {
+    const all = (data?.opportunities ?? []).filter((o) => o.pillar === pillar && (state === "ALL" || o.state === state));
+    return all.sort((a, b) => b.gap / Math.max(Math.abs(b.georgia), 1) - a.gap / Math.max(Math.abs(a.georgia), 1)).slice(0, state === "ALL" ? 24 : 50);
+  }, [data, pillar, state]);
+  const leaders = useMemo(
+    () => [...(data?.states ?? [])].filter((s) => s.code !== "GA").sort((a, b) => b.aheadOfGeorgia[pillar].ahead - a.aheadOfGeorgia[pillar].ahead || a.name.localeCompare(b.name)),
+    [data, pillar],
+  );
+
+  return (
+    <section className="glass-panel rounded-2xl border border-white/10 p-4 sm:p-6 space-y-4" aria-label="Live state competitor board">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-[10px] text-[#38bdf8] tracking-widest">ADDED · LIVE BLS DATA · ALL 50 STATES + DC + PUERTO RICO</div>
+          <h2 className="text-white font-bold text-base sm:text-lg">Competitor opportunity board: where each state beats Georgia</h2>
+          <p className="text-[#94a3b8] text-xs mt-1">
+            Computed from the newest U.S. Bureau of Labor Statistics releases. BLS publishes monthly (jobs, unemployment) and quarterly (industry
+            employment, wages); this board checks for new releases every 6 hours. Actions are rule-based suggestions tied to each measured gap, not forecasts.
+          </p>
+        </div>
+        <div className="text-right text-[10px] text-[#94a3b8]">
+          {data ? <>Retrieved {new Date(data.retrievedAt).toLocaleString()}</> : err ? null : "Loading BLS releases…"}
+          {data?.stale && <div className="text-[#f59e0b]">Showing last good data: {data.staleError}</div>}
+          {fromDevice && err && <div className="text-[#f59e0b]">Showing counts saved on this device: {err}</div>}
+          {!data && err && <div className="text-[#f43f5e]">BLS data unavailable: {err} (retrying)</div>}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {PILLARS.map((p) => (
+          <button key={p.id} onClick={() => setPillar(p.id)} className={`px-3 py-1.5 rounded-lg text-xs border ${pillar === p.id ? "border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/10" : "border-white/10 text-[#94a3b8]"}`}>
+            {p.label}
+          </button>
+        ))}
+        <select value={state} onChange={(e) => setState(e.target.value)} className="px-2 py-1.5 rounded-lg text-xs bg-[#0b1220] border border-white/10 text-white" aria-label="Competitor state">
+          <option value="ALL">All competitor states</option>
+          {(data?.states ?? []).filter((s) => s.code !== "GA").map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+        </select>
+      </div>
+
+      {ga && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {metrics.map((m) => (
+            <div key={m.key} className="glass-card rounded-lg border border-white/10 p-2.5">
+              <div className="text-[10px] text-[#94a3b8]">Georgia · {m.label}</div>
+              <div className="text-white font-bold text-sm">{fmt(ga.metrics[m.key], m.unit)}</div>
+              <div className="text-[10px] text-[#64748b]">Rank {ga.ranks[m.key] ?? "n/a"} of {data!.states.filter((s) => typeof s.metrics[m.key] === "number").length} · {m.source}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div>
+        <div className="text-[10px] text-[#94a3b8] mb-2">TOP OPPORTUNITIES ({cards.length} shown, largest gap relative to Georgia first)</div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+          {cards.map((o) => (
+            <div key={`${o.state}-${o.metric}`} className="glass-card rounded-lg border border-white/10 p-3 space-y-1">
+              <div className="flex justify-between text-xs"><span className="text-white font-bold">{o.name}</span><span className="text-[#10b981]">{gapFmt(o)} ahead</span></div>
+              <div className="text-[11px] text-[#cbd5e1]">{o.label}: {fmt(o.value, o.unit)} vs Georgia {fmt(o.georgia, o.unit)}</div>
+              <div className="text-[11px] text-[#38bdf8]">{o.action}</div>
+              <div className="text-[10px] text-[#64748b]">BLS {o.source} · {o.period}</div>
+            </div>
+          ))}
+          {data && cards.length === 0 && <div className="text-xs text-[#94a3b8]">No state beats Georgia on this pillar&apos;s measured metrics.</div>}
+        </div>
+      </div>
+
+      <details className="text-xs">
+        <summary className="cursor-pointer text-[#94a3b8]">All states, this pillar ({leaders.length}) · metrics ahead of Georgia</summary>
+        <div className="overflow-x-auto mt-2">
+          <table className="w-full text-[11px]">
+            <thead><tr className="text-[#94a3b8] text-left"><th className="p-1">State</th><th className="p-1">Ahead</th>{metrics.map((m) => <th key={m.key} className="p-1">{m.label}</th>)}</tr></thead>
+            <tbody>
+              {ga && <tr className="text-[#f59e0b]"><td className="p-1">Georgia</td><td className="p-1">—</td>{metrics.map((m) => <td key={m.key} className="p-1">{fmt(ga.metrics[m.key], m.unit)}</td>)}</tr>}
+              {leaders.map((s) => (
+                <tr key={s.code} className="text-[#cbd5e1] border-t border-white/5">
+                  <td className="p-1">{s.name}</td>
+                  <td className="p-1">{s.aheadOfGeorgia[pillar].ahead}/{s.aheadOfGeorgia[pillar].compared}</td>
+                  {metrics.map((m) => <td key={m.key} className="p-1">{fmt(s.metrics[m.key], m.unit)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      {data && (
+        <div className="text-[10px] text-[#64748b] space-y-0.5">
+          {data.sources.map((s) => (
+            <div key={s.id}><a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.name}</a> · latest period {s.period || "unavailable"}</div>
+          ))}
+          {data.errors.length > 0 && <div className="text-[#f59e0b]">Partial data: {data.errors.join("; ")}</div>}
+          <div>n/a = not published or suppressed by BLS for that state; never counted as zero. P = preliminary values may be revised.</div>
+        </div>
+      )}
+    </section>
+  );
+}
