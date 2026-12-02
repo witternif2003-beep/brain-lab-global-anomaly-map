@@ -27,7 +27,10 @@ export const ROAD_WIDTH_M: Record<string, number> = Object.fromEntries(Object.ke
 export const M_PER_PX_Z16 = (40_075_016.686 * Math.cos((32.7 * Math.PI) / 180)) / (512 * 2 ** 16);
 export const roadPxAt = (cls: string, zoom: number, oneway = cls === 'motorway' || cls === 'trunk') => (roadWidthM(cls, oneway) / M_PER_PX_Z16) * 2 ** (zoom - 16);
 const ONEWAY = ['==', ['to-number', ['get', 'oneway'], 0], 1];
-const metric = (z: number) => ['match', ['get', 'class'], ...Object.keys(ROAD_LANES).flatMap((c) => [c, ['case', ONEWAY, roadPxAt(c, z, true), roadPxAt(c, z, false)]]), ['case', ONEWAY, roadPxAt('minor', z, true), roadPxAt('minor', z, false)]];
+/** Ramps (OpenMapTiles `ramp=1`, OSM *_link) carry no lane markings and are drawn one lane of their class wide, so their asphalt doesn't spread past the main road's edge line. */
+export const rampPxAt = (cls: string, zoom: number) => (((ROAD_LANES[cls] ?? ROAD_LANES.minor).laneFt * FT) / M_PER_PX_Z16) * 2 ** (zoom - 16);
+const RAMP = ['==', ['to-number', ['get', 'ramp'], 0], 1];
+const metric = (z: number) => ['match', ['get', 'class'], ...Object.keys(ROAD_LANES).flatMap((c) => [c, ['case', RAMP, rampPxAt(c, z), ONEWAY, roadPxAt(c, z, true), roadPxAt(c, z, false)]]), ['case', ONEWAY, roadPxAt('minor', z, true), roadPxAt('minor', z, false)]];
 /** Thin pixel lines at statewide zooms, then the true travel-way width from z14 (exponential base 2 keeps it metre-exact). */
 const width = (k: number) => ['interpolate', ['exponential', 2], ['zoom'], 8, ['match', ['get', 'class'], ['motorway', 'trunk'], 1.2 * k, 'primary', 0.8 * k, 0.3 * k], 14, metric(14), 22, metric(22)] as never;
 /** The dark outline only helps at statewide zooms; it fades out by this zoom so nothing is drawn outside the travel way. */

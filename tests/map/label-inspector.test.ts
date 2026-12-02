@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { labelInfoRows, labelInfoHtml } from '../../lib/map/label-info';
-import { ROAD_WIDTH_M, roadPxAt, M_PER_PX_Z16 } from '../../lib/ga-roads-overlay';
+import { ROAD_WIDTH_M, roadPxAt, rampPxAt, M_PER_PX_Z16 } from '../../lib/ga-roads-overlay';
 import { INTERSTATE_DECK_WIDTH_M, BRIDGE_LAYER_M, DECK_THICKNESS_M } from '../../lib/traffic-bridges';
 
 test('a base-map road label card names the road, its layer and its source', () => {
@@ -31,4 +31,11 @@ test('road overlay is metre-true from z14: a 3-lane Interstate carriageway is 36
 test('bridge decks: one Interstate carriageway wide and high enough for 16-ft clearance', () => {
   assert.ok(Math.abs(INTERSTATE_DECK_WIDTH_M - 11.58) < 0.01);
   assert.ok(BRIDGE_LAYER_M - DECK_THICKNESS_M >= 16 * 0.3048);
+});
+
+test('ramps are one lane of their class wide, narrower than the main road they leave', () => {
+  for (const cls of ['motorway', 'trunk', 'primary', 'secondary']) {
+    assert.ok(rampPxAt(cls, 18) < roadPxAt(cls, 18), cls);
+  }
+  assert.ok(Math.abs(rampPxAt('primary', 16) * M_PER_PX_Z16 - 12 * 0.3048) < 1e-9);
 });
