@@ -147,6 +147,7 @@ export interface Export32kResult {
   height: number;
   tiles: number;
   seconds: number;
+  terrain: TerrainExportResolution;
 }
 
 /**
@@ -230,7 +231,8 @@ export async function exportMap32k(
     map.resize();
     map.jumpTo({ ...camera, padding: prev.padding });
   }
-  return { width: plan.width, height: plan.height, tiles: plan.tiles.length, seconds: (performance.now() - started) / 1000 };
+  const terrain = terrainExportResolution(camera.zoom, plan.zoomOffset, camera.center.lat);
+  return { width: plan.width, height: plan.height, tiles: plan.tiles.length, seconds: (performance.now() - started) / 1000, terrain };
 }
 
 /** Disk sink via the File System Access API (Chrome/Edge), else an in-memory Blob download. */
@@ -253,4 +255,23 @@ export async function pickPngSink(name: string): Promise<{ sink: ByteSink; close
       window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     },
   };
+}
+
+export interface TerrainExportResolution {
+  /** Elevation tile zoom MapLibre samples for a 256 px raster-dem source at the export zoom. */
+  demZoom: number;
+  demMetresPerPx: number;
+  outputMetresPerPx: number;
+  /** Output pixels per elevation pixel along one axis; above 1 the relief is interpolated, not new detail. */
+  overzoom: number;
+}
+
+/** What the elevation data can actually resolve in a 32K export: 1 m is the finest DEM, so finer output pixels interpolate. */
+export function terrainExportResolution(zoom: number, zoomOffset: number, lat: number, demMaxZoom = 17): TerrainExportResolution {
+  const z = zoom + zoomOffset;
+  const c = 2 * Math.PI * 6378137 * Math.cos((lat * Math.PI) / 180);
+  const outputMetresPerPx = c / (512 * 2 ** z);
+  const demZoom = Math.max(0, Math.min(demMaxZoom, Math.floor(z + 1)));
+  const demMetresPerPx = c / (256 * 2 ** demZoom);
+  return { demZoom, demMetresPerPx, outputMetresPerPx, overzoom: demMetresPerPx / outputMetresPerPx };
 }

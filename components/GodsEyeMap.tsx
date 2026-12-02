@@ -531,7 +531,7 @@ export default function GodsEyeMap({
         thaw();
       }
       await close();
-      setExport32kStatus(`saved ${out.width}×${out.height} in ${Math.round(out.seconds)} s`);
+      setExport32kStatus(`saved ${out.width}×${out.height} in ${Math.round(out.seconds)} s · terrain z${out.terrain.demZoom} ${out.terrain.demMetresPerPx.toFixed(2)} m DEM px → ${out.terrain.outputMetresPerPx.toFixed(2)} m output px${out.terrain.overzoom > 1 ? ` (${out.terrain.overzoom.toFixed(1)}× interpolated)` : ''}`);
     } catch (err) {
       setExport32kStatus(err instanceof Error ? err.message : 'export failed');
     }
