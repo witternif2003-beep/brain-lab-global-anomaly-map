@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   BLS_FLAT, QCEW_API, COMPARED, METRICS, SECTORS, cesId, lausId, opportunities, parseBlsFlat, parseQcewStates, pctChange, qcewCandidates, scoreStates,
-  type MetricKey, type Obs, type QcewState,
+  type MetricKey, type Obs, type QcewState, type SectorContext,
 } from "../../../lib/state-competitors";
 
 export const dynamic = "force-dynamic";
@@ -110,7 +110,9 @@ async function build() {
       }
       if (sec.ces && !sec.aliases?.ces12m) metrics[`${sec.id}:ces12m`] = pctChange(cesByCode.get(sec.ces.code)?.get(cesId(s.fips, sec.ces.code)) ?? undefined);
     }
-    return { ...s, metrics };
+    const context: SectorContext = { total: { jobs: qs("10")?.employment ?? null, wage: qs("10")?.avgWeeklyWage ?? null } };
+    for (const sec of SECTORS) if (sec.qcew) context[sec.id] = { jobs: qs(sec.qcew)?.employment ?? null, wage: qs(sec.qcew)?.avgWeeklyWage ?? null };
+    return { ...s, metrics, context };
   });
   const scored = scoreStates(rows);
   const cesPeriod = [nonfarm, mfg, transUtil, ...sectorCes].filter((m): m is Map<string, Obs> => !!m).map(latestPeriod).sort().at(-1) ?? "";

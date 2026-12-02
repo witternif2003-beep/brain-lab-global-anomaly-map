@@ -6,6 +6,7 @@
  * Values are BLS's published figures; only rankings and "ahead of Georgia" counts are derived here.
  */
 import { JURISDICTION_REFERENCE } from './jurisdiction-cards/reference';
+import { GEORGIA_SOURCES, PLAYBOOKS, type Dataset } from './sector-playbooks';
 
 export const BLS_FLAT = 'https://download.bls.gov/pub/time.series';
 export const QCEW_API = 'https://data.bls.gov/cew/data/api';
@@ -159,7 +160,10 @@ export const cesId = (fips: string, industry: string) => `SMS${fips}00000${indus
 export const pctChange = (o: Obs | undefined): number | null =>
   o && o.prior !== null && o.prior !== 0 ? Math.round(((o.value - o.prior) / o.prior) * 1000) / 10 : null;
 
-export interface StateRow { code: string; name: string; fips: string; metrics: Partial<Record<MetricKey, number | null>>; ranks: Partial<Record<MetricKey, number>>; aheadOfGeorgia: Record<Pillar, { ahead: number; compared: number }>; aheadAll: { ahead: number; compared: number } }
+/** QCEW private jobs and average weekly wage per sector id ('total' = all private industries), same quarter as the QCEW metrics. */
+export type SectorContext = Record<string, { jobs: number | null; wage: number | null }>;
+
+export interface StateRow { code: string; name: string; fips: string; metrics: Partial<Record<MetricKey, number | null>>; context?: SectorContext; ranks: Partial<Record<MetricKey, number>>; aheadOfGeorgia: Record<Pillar, { ahead: number; compared: number }>; aheadAll: { ahead: number; compared: number } }
 
 /** Ranks every scored and unscored metric (1 = best, or highest when unscored) and counts metrics where each state beats Georgia. */
 export function scoreStates(rows: Omit<StateRow, 'ranks' | 'aheadOfGeorgia' | 'aheadAll'>[]): StateRow[] {
@@ -213,7 +217,12 @@ const ACTIONS: Record<BaseKey, string> = {
   avgWeeklyWage: '',
 };
 
-export interface Opportunity { state: string; name: string; pillar: Pillar; metric: MetricKey; label: string; unit: MetricDef['unit']; value: number; georgia: number; gap: number; period: string; source: MetricDef['source']; action: string; stateRank?: number; georgiaRank?: number; compared?: number }
+export interface Opportunity { state: string; name: string; pillar: Pillar; metric: MetricKey; label: string; unit: MetricDef['unit']; value: number; georgia: number; gap: number; period: string; source: MetricDef['source']; action: string; stateRank?: number; georgiaRank?: number; compared?: number; sector?: string; stateJobs?: number | null; georgiaJobs?: number | null; stateWage?: number | null; georgiaWage?: number | null }
+
+const BASE_SECTOR: Partial<Record<BaseKey, string>> = { twEmpYoY: 'transportation', twLq: 'transportation', transUtil12m: 'transportation', mfg12m: 'manufacturing', mfgEmpYoY: 'manufacturing', mfgLq: 'manufacturing', hcEmpYoY: 'healthcare', hcLq: 'healthcare' };
+
+/** Sector id a metric belongs to, or 'total' for all-industry metrics. */
+export const sectorOfMetric = (key: MetricKey): string => (key.includes(':') ? key.split(':')[0] : BASE_SECTOR[key as BaseKey] ?? 'total');
 
 /** One card per scored metric where a state beats Georgia, largest gap (in that metric's own units) first within each state. */
 export function opportunities(rows: StateRow[], periods: Record<MetricDef['source'], string>): Opportunity[] {
@@ -229,10 +238,16 @@ export function opportunities(rows: StateRow[], periods: Record<MetricDef['sourc
       if (m.higherIsBetter === null || typeof v !== 'number' || typeof g !== 'number') continue;
       const gap = m.higherIsBetter ? v - g : g - v;
       if (gap <= 0) continue;
-      out.push({ state: r.code, name: r.name, pillar: m.pillar, metric: m.key, label: m.label, unit: m.unit, value: v, georgia: g, gap: Math.round(gap * 100) / 100, period: periods[m.source], source: m.source, action: m.action ?? ACTIONS[m.key as BaseKey] ?? '', stateRank: r.ranks[m.key], georgiaRank: ga.ranks[m.key], compared: counts.get(m.key) });
+      out.push({ state: r.code, name: r.name, pillar: m.pillar, metric: m.key, label: m.label, unit: m.unit, value: v, georgia: g, gap: Math.round(gap * 100) / 100, period: periods[m.source], source: m.source, action: m.action ?? ACTIONS[m.key as BaseKey] ?? '', stateRank: r.ranks[m.key], georgiaRank: ga.ranks[m.key], compared: counts.get(m.key), ...contextFor(m.key, r, ga) });
     }
   }
   return out;
+}
+
+function contextFor(key: MetricKey, r: StateRow, ga: StateRow): Pick<Opportunity, 'sector' | 'stateJobs' | 'georgiaJobs' | 'stateWage' | 'georgiaWage'> {
+  const sector = sectorOfMetric(key);
+  const a = r.context?.[sector], g = ga.context?.[sector];
+  return { sector, stateJobs: a?.jobs ?? null, georgiaJobs: g?.jobs ?? null, stateWage: a?.wage ?? null, georgiaWage: g?.wage ?? null };
 }
 
 type BriefKind = 'growth' | 'concentration' | 'unemployment' | 'participation';
@@ -254,6 +269,15 @@ export interface Brief {
   kpi: string;
   caveats: string[];
   dataGrade: 'A';
+  /** Both states' QCEW private job counts in the sector, when published. */
+  scale?: string;
+  /** Average weekly wage comparison and derived payroll arithmetic, when both wages are published. */
+  payroll?: string;
+  subsectors: string[];
+  compare: string[];
+  datasets: Dataset[];
+  /** Two further steps that turn the sector playbook into a specific prospect list and cost comparison. */
+  more: string[];
 }
 
 /**
@@ -325,5 +349,27 @@ export function briefFor(o: Opportunity): Brief {
     'One release comparison; it shows where a state is ahead, not why, and is not a forecast.',
     'Steps are rule-based suggestions; their effect is unverified.',
   ].filter(Boolean);
-  return { strength, why, target: T[kind].target, steps: T[kind].steps, kpi: T[kind].kpi, caveats, dataGrade: 'A' };
+  const pb = PLAYBOOKS[o.sector ?? sectorOfMetric(key)] ?? PLAYBOOKS.total;
+  const int = (x: number) => Math.round(x).toLocaleString('en-US');
+  const qcewTag = o.source === 'QCEW' ? o.period : 'the latest QCEW quarter';
+  const scale = typeof o.stateJobs === 'number' && typeof o.georgiaJobs === 'number'
+    ? `Private ${subject === 'all-industry' ? '' : `${subject} `}jobs (BLS QCEW, ${qcewTag}): ${o.name} ${int(o.stateJobs)} vs Georgia ${int(o.georgiaJobs)}.`
+    : undefined;
+  let payroll: string | undefined;
+  if (typeof o.stateWage === 'number' && typeof o.georgiaWage === 'number') {
+    const d = o.georgiaWage - o.stateWage;
+    const yr = Math.abs(d) * 52;
+    payroll = `Average weekly wage (BLS QCEW, ${qcewTag}): ${o.name} $${int(o.stateWage)} vs Georgia $${int(o.georgiaWage)}. ` + (d > 0
+      ? `Derived: about $${int(yr)} less per worker per year in ${o.name}, or about $${int(yr * 100)} a year for a 100-job site, before benefits and taxes.`
+      : d < 0
+        ? `Derived: ${o.name} pays about $${int(yr)} more per worker per year, which can help recruit experienced workers away from Georgia employers but raises payroll cost.`
+        : 'Equal average weekly wages.');
+  }
+  const more = [
+    `Narrow the prospect list to these NAICS subsectors: ${pb.subsectors.join('; ')}. Use Census County Business Patterns for Georgia establishment counts by county and subsector, and SEC EDGAR filings for which listed companies report Georgia sites.`,
+    `Build a side-by-side for ${pb.compare.join(', ')}, pulling ${o.name} and Georgia from the official datasets listed below; quote pay by occupation from BLS OEWS rather than the industry average.`,
+  ];
+  if (typeof o.stateWage === 'number' && typeof o.georgiaWage === 'number') caveats.splice(-2, 0, 'QCEW average wages mix every job in the sector, so a gap can reflect a different job mix rather than different pay for the same job.');
+  const datasets = [...pb.datasets, ...GEORGIA_SOURCES.filter((g) => !pb.datasets.some((d) => d.url === g.url))];
+  return { strength, why, target: T[kind].target, steps: T[kind].steps, kpi: T[kind].kpi, caveats, dataGrade: 'A', scale, payroll, subsectors: pb.subsectors, compare: pb.compare, datasets, more };
 }

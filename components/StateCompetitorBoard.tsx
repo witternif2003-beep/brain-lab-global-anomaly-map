@@ -178,8 +178,11 @@ function OpportunityBrief({ o }: { o: Opportunity }) {
       <div className="mt-1 space-y-1">
         <div><span className="text-[#94a3b8]">Evidence: </span>{b.why}</div>
         <div><span className="text-[#94a3b8]">Target: </span>{b.target}</div>
-        <ol className="list-decimal pl-4 space-y-0.5">{b.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+        {b.scale && <div><span className="text-[#94a3b8]">Scale: </span>{b.scale}</div>}
+        {b.payroll && <div><span className="text-[#94a3b8]">Payroll: </span>{b.payroll}</div>}
+        <ol className="list-decimal pl-4 space-y-0.5">{[...b.steps, ...b.more].map((s) => <li key={s}>{s}</li>)}</ol>
         <div><span className="text-[#94a3b8]">Track: </span>{b.kpi}</div>
+        <div><span className="text-[#94a3b8]">Official data to pull: </span>{b.datasets.map((d, i) => <span key={d.url}>{i > 0 && " · "}<a href={d.url} target="_blank" rel="noopener noreferrer" className="text-[#38bdf8] underline">{d.name}</a></span>)}</div>
         <ul className="list-disc pl-4 text-[10px] text-[#64748b]">{b.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
       </div>
     </details>

@@ -141,3 +141,41 @@ test('opportunities carry state rank, Georgia rank and comparison count', () => 
   const o = opportunities(rows, { LAUS: '2026-10', CES: '', QCEW: '' }).find((x) => x.metric === 'unempRate')!;
   assert.deepEqual([o.stateRank, o.georgiaRank, o.compared], [1, 2, 3]);
 });
+
+import { PLAYBOOKS } from '../../lib/sector-playbooks';
+import { SECTORS as ALL_SECTORS, sectorOfMetric } from '../../lib/state-competitors';
+
+test('every sector and the all-industry view has a playbook with subsectors and https datasets', () => {
+  for (const id of ['total', ...ALL_SECTORS.map((s) => s.id)]) {
+    const pb = PLAYBOOKS[id];
+    assert.ok(pb, id);
+    assert.ok(pb.subsectors.length > 0 && pb.compare.length > 0 && pb.datasets.length > 0, id);
+    for (const d of pb.datasets) assert.match(d.url, /^https:\/\//);
+  }
+  assert.equal(sectorOfMetric('mfgLq'), 'manufacturing');
+  assert.equal(sectorOfMetric('food:yoy'), 'food');
+  assert.equal(sectorOfMetric('unempRate'), 'total');
+});
+
+test('opportunities carry sector job counts and wages; briefs derive the payroll gap', () => {
+  const rows = scoreStates([
+    { code: 'GA', name: 'Georgia', fips: '13', metrics: { 'construction:yoy': 0.6 }, context: { construction: { jobs: 220000, wage: 1400 } } },
+    { code: 'TX', name: 'Texas', fips: '48', metrics: { 'construction:yoy': 4.2 }, context: { construction: { jobs: 900000, wage: 1300 } } },
+  ]);
+  const o = opportunities(rows, { LAUS: '', CES: '', QCEW: '2026 Q1' })[0];
+  assert.deepEqual([o.sector, o.stateJobs, o.georgiaJobs, o.stateWage, o.georgiaWage], ['construction', 900000, 220000, 1300, 1400]);
+  const b = briefFor(o);
+  assert.match(b.scale!, /Texas 900,000 vs Georgia 220,000/);
+  assert.match(b.payroll!, /\$5,200 less per worker per year/);
+  assert.match(b.payroll!, /\$520,000 a year for a 100-job site/);
+  assert.equal(b.more.length, 2);
+  assert.match(b.more[0], /236 Construction of buildings/);
+  assert.ok(b.datasets.some((d) => /bps/.test(d.url)));
+  assert.ok(b.caveats.some((c) => /job mix/.test(c)));
+});
+
+test('briefs without published job or wage data omit scale and payroll instead of showing zero', () => {
+  const b = briefFor(opp({ stateJobs: null, georgiaJobs: 5, stateWage: null, georgiaWage: 900 }));
+  assert.equal(b.scale, undefined);
+  assert.equal(b.payroll, undefined);
+});
