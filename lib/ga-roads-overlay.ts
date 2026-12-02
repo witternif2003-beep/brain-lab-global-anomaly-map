@@ -64,5 +64,6 @@ export function addGaRoadOverlay(map: MapLibreMap): void {
 /** Re-stacks the road overlay above layers added later (e.g. LiDAR re-added after a WebGL context restore). */
 export function raiseGaRoadOverlay(map: MapLibreMap): void {
   const marks = map.getLayersOrder().filter((id) => id.startsWith('ga-road-mark-'));
-  for (const id of [...GA_ROAD_LAYERS, ...marks, 'ga-traffic-flow-line', 'ga-traffic-flow-ground-line']) if (map.getLayer(id)) map.moveLayer(id);
+  const specs = map.getLayersOrder().filter((id) => id.startsWith('ga-road-spec-'));
+  for (const id of [...GA_ROAD_LAYERS, ...specs, ...marks, 'ga-traffic-flow-line', 'ga-traffic-flow-ground-line']) if (map.getLayer(id)) map.moveLayer(id);
 }

@@ -25,6 +25,7 @@ import { exportMap32k, pickPngSink, EXPORT_32K_WIDTH } from '../lib/map/export-3
 import { freezeAircraftForExport } from '../lib/ga-live-markers/export-snapshot';
 import { addGaRoadOverlay } from '../lib/ga-roads-overlay';
 import { addRoadMarkings } from '../lib/road-markings';
+import { addRoadSpecLayers } from '../lib/road-specs/layer';
 import { addGroundFallback } from '../lib/map/ground-fallback';
 import { addLabelInspector } from '../lib/map/label-inspector';
 import { watchNaipHealth } from '../lib/map/naip-health';
@@ -1067,6 +1068,7 @@ export default function GodsEyeMap({
     addGroundFallback(map);
     addGaRoadOverlay(map);
     addRoadMarkings(map);
+    addRoadSpecLayers(map, (lngLat, html) => new maplibregl.Popup({ closeButton: true, maxWidth: '280px' }).setLngLat(lngLat as never).setHTML(html).addTo(map));
     addLabelInspector(map);
     addGaH3Telemetry(map);
     addGaHydrometLayers(map);
