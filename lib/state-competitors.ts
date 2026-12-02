@@ -373,3 +373,72 @@ export function briefFor(o: Opportunity): Brief {
   const datasets = [...pb.datasets, ...GEORGIA_SOURCES.filter((g) => !pb.datasets.some((d) => d.url === g.url))];
   return { strength, why, target: T[kind].target, steps: T[kind].steps, kpi: T[kind].kpi, caveats, dataGrade: 'A', scale, payroll, subsectors: pb.subsectors, compare: pb.compare, datasets, more };
 }
+
+export type StatusLevel = 'critical' | 'watch' | 'stable' | 'nodata';
+
+/**
+ * Georgia's measured position in one sector. `level` is decided only by the growth metric's value and Georgia's rank in it, so a
+ * "critical" badge always has a published number behind it; it is a description of the latest release, not a forecast.
+ */
+export interface SectorStatus {
+  sector: string;
+  label: string;
+  pillar: Pillar;
+  level: StatusLevel;
+  /** Fixed wording the badge shows for each level. */
+  status: string;
+  /** Growth metric the level is based on. */
+  metric?: MetricKey;
+  metricLabel?: string;
+  source?: MetricDef['source'];
+  value: number | null;
+  rank?: number;
+  compared?: number;
+  statesAhead?: number;
+  /** Georgia private jobs in the sector (QCEW), when published. */
+  jobs?: number | null;
+  /** Fastest-growing state on the same metric. */
+  leader?: string;
+  leaderValue?: number;
+  why: string;
+}
+
+export const STATUS_LABEL: Record<StatusLevel, string> = {
+  critical: 'Critical vulnerability active',
+  watch: 'Watch',
+  stable: 'Stable',
+  nodata: 'Not published',
+};
+
+/** Growth metric used for each sector's status: the sector's own QCEW 1-yr change, its aliased base metric, or CES where there is no QCEW series. */
+const statusMetric = (s: Sector): MetricKey | undefined =>
+  s.aliases?.yoy ?? (s.qcew ? (`${s.id}:yoy` as MetricKey) : s.ces ? (s.aliases?.ces12m ?? (`${s.id}:ces12m` as MetricKey)) : undefined);
+
+/**
+ * Status per sector plus the whole economy, from the newest release in `rows`. Thresholds, applied to Georgia's own value and rank:
+ * critical = jobs fell over the year and Georgia is in the bottom quarter of states; watch = jobs fell, or Georgia is in the bottom
+ * half; stable = neither; nodata = BLS has not published the value for Georgia.
+ */
+export function sectorStatuses(rows: StateRow[]): SectorStatus[] {
+  const ga = rows.find((r) => r.code === 'GA');
+  const entries: { sector: string; label: string; pillar: Pillar; key?: MetricKey }[] = [
+    { sector: 'total', label: 'Whole economy (total nonfarm)', pillar: 'workforce', key: 'nonfarm12m' },
+    ...SECTORS.map((s) => ({ sector: s.id, label: s.label, pillar: `sector-${s.id}` as Pillar, key: statusMetric(s) })),
+  ];
+  return entries.map(({ sector, label, pillar, key }) => {
+    const def = key ? METRICS.find((m) => m.key === key) : undefined;
+    const v = key && ga ? ga.metrics[key] : undefined;
+    const base: SectorStatus = { sector, label, pillar, level: 'nodata', status: STATUS_LABEL.nodata, metric: key, metricLabel: def?.label, source: def?.source, value: null, jobs: ga?.context?.[sector]?.jobs ?? null, why: '' };
+    if (!key || !def || typeof v !== 'number') return { ...base, why: `BLS has not published ${def?.label ?? 'a 1-year job change'} for Georgia in the latest release; no status is inferred and the value is never treated as zero.` };
+    const have = rows.filter((r) => typeof r.metrics[key] === 'number');
+    const compared = have.length;
+    const rank = ga?.ranks[key];
+    const bottomQuarter = rank !== undefined && rank > Math.floor(compared * 0.75);
+    const bottomHalf = rank !== undefined && rank > compared / 2;
+    const level: StatusLevel = v < 0 && bottomQuarter ? 'critical' : v < 0 || bottomHalf ? 'watch' : 'stable';
+    const best = have.reduce((a, b) => (b.metrics[key]! > a.metrics[key]! ? b : a));
+    const jobsTxt = typeof base.jobs === 'number' ? ` Georgia's ${base.jobs.toLocaleString('en-US')} private jobs in this sector are what competitor recruiting targets.` : '';
+    const why = `${def.label}: Georgia ${v > 0 ? '+' : ''}${v}${def.unit === '%' ? '%' : ''}, rank ${rank ?? 'n/a'} of ${compared} (BLS ${def.source}). ${compared - (rank ?? compared)} states behind, ${(rank ?? 1) - 1} ahead; fastest is ${best.name} at ${best.metrics[key]}${def.unit === '%' ? '%' : ''}.${jobsTxt}`;
+    return { ...base, level, status: STATUS_LABEL[level], value: v, rank, compared, statesAhead: (rank ?? 1) - 1, leader: best.name, leaderValue: best.metrics[key]!, why };
+  });
+}

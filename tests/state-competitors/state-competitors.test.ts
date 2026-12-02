@@ -179,3 +179,39 @@ test('briefs without published job or wage data omit scale and payroll instead o
   assert.equal(b.scale, undefined);
   assert.equal(b.payroll, undefined);
 });
+
+import { sectorStatuses, STATUS_LABEL } from '../../lib/state-competitors';
+
+const srow = (code: string, name: string, metrics: Record<string, number>, context = {}) => ({ code, name, fips: '00', metrics, context });
+
+test('sector status covers every sector plus the whole economy and applies the published thresholds', () => {
+  const others = Array.from({ length: 11 }, (_, i) => srow(`S${i}`, `State ${i}`, { 'construction:yoy': 5 + i, 'retail:yoy': -9 + i, 'food:yoy': -4 + i }));
+  const rows = scoreStates([
+    srow('GA', 'Georgia', { 'construction:yoy': -2.5, 'retail:yoy': -1, 'food:yoy': 3.5 }, { construction: { jobs: 236703, wage: 1672 } }),
+    ...others,
+  ]);
+  const st = sectorStatuses(rows);
+  assert.equal(st.length, 21);
+  assert.equal(st[0].sector, 'total');
+  const by = Object.fromEntries(st.map((s) => [s.sector, s]));
+  assert.equal(by.construction.level, 'critical');
+  assert.equal(by.construction.status, STATUS_LABEL.critical);
+  assert.match(by.construction.why, /rank 12 of 12/);
+  assert.match(by.construction.why, /236,703 private jobs/);
+  assert.equal(by.retail.level, 'watch');
+  assert.equal(by.food.level, 'stable');
+  assert.equal(by.total.level, 'nodata');
+  assert.equal(by.total.value, null);
+  assert.match(by.total.why, /never treated as zero/);
+  assert.equal(by.mining.level, 'nodata');
+});
+
+test('a sector whose jobs fell but which still ranks mid-table is watch, not critical', () => {
+  const rows = scoreStates([
+    srow('GA', 'Georgia', { 'utilities:yoy': -1 }),
+    ...Array.from({ length: 9 }, (_, i) => srow(`S${i}`, `State ${i}`, { 'utilities:yoy': i < 4 ? 3 : -5 })),
+  ]);
+  const u = sectorStatuses(rows).find((s) => s.sector === 'utilities')!;
+  assert.equal(u.level, 'watch');
+  assert.equal(u.rank, 5);
+});

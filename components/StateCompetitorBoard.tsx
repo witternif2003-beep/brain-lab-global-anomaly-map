@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { briefFor, PILLARS, pillarsOf, type MetricDef, type Opportunity, type Pillar, type StateRow } from "../lib/state-competitors";
+import { briefFor, PILLARS, pillarsOf, sectorStatuses, type MetricDef, type Opportunity, type Pillar, type SectorStatus, type StateRow } from "../lib/state-competitors";
 
 interface Source { id: string; name: string; period: string; url: string; file: string }
 interface Board { retrievedAt: string; metrics: MetricDef[]; states: StateRow[]; opportunities: Opportunity[]; sources: Source[]; errors: string[]; stale?: boolean; staleError?: string }
@@ -62,6 +62,9 @@ export default function StateCompetitorBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, pillar],
   );
+  const statuses = useMemo(() => (data ? sectorStatuses(data.states) : []), [data]);
+  const criticals = statuses.filter((s) => s.level === "critical").length;
+  const statusBySector = useMemo(() => new Map(statuses.map((s) => [s.sector, s])), [statuses]);
   const gaScored = useMemo(() => (data?.metrics ?? []).filter((m) => m.higherIsBetter !== null && typeof ga?.metrics[m.key] === "number"), [data, ga]);
   const gaTop10 = gaScored.filter((m) => (ga?.ranks[m.key] ?? 99) <= 10).length;
 
@@ -103,6 +106,27 @@ export default function StateCompetitorBoard() {
         </select>
       </div>
 
+      {statuses.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[10px] text-[#94a3b8]">
+            GEORGIA SECTOR STATUS · ALL {statuses.length - 1} SECTORS + WHOLE ECONOMY · {criticals} CRITICAL VULNERABILITY{criticals === 1 ? "" : "IES"} ACTIVE
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+            {statuses.map((s) => <StatusCard key={s.sector} s={s} onSelect={() => setPillar(s.pillar)} />)}
+          </div>
+          <details className="text-[10px] text-[#64748b]">
+            <summary className="cursor-pointer text-[#94a3b8]">How each status is decided (thresholds, no judgement)</summary>
+            <ul className="list-disc pl-4 mt-1 space-y-0.5">
+              <li><span className="text-[#f43f5e]">Critical vulnerability active</span>: Georgia&apos;s sector jobs fell over the year <em>and</em> Georgia is in the bottom quarter of the states BLS published.</li>
+              <li><span className="text-[#f59e0b]">Watch</span>: jobs fell, or Georgia is in the bottom half.</li>
+              <li><span className="text-[#10b981]">Stable</span>: neither applies.</li>
+              <li><span className="text-[#94a3b8]">Not published</span>: BLS suppressed or has not released the value for Georgia. Never read as zero.</li>
+              <li>Each status describes the newest BLS release only. It is not a forecast, a cause, or a measure of a sector&apos;s health beyond employment.</li>
+            </ul>
+          </details>
+        </div>
+      )}
+
       {ga && pillar === "all" && (
         <div className="glass-card rounded-lg border border-white/10 p-2.5 text-xs text-[#cbd5e1]">
           Georgia ranks in the top 10 on {gaTop10} of {gaScored.length} scored measures across all {PILLARS.length} pillars. Cards below are the largest gaps anywhere in the economy.
@@ -128,6 +152,7 @@ export default function StateCompetitorBoard() {
             <div key={`${o.state}-${o.metric}`} className="glass-card rounded-lg border border-white/10 p-3 space-y-1">
               <div className="flex justify-between text-xs"><span className="text-white font-bold">{o.name}</span><span className="text-[#10b981]">{gapFmt(o)} ahead</span></div>
               <div className="text-[11px] text-[#cbd5e1]">{o.label}: {fmt(o.value, o.unit)} vs Georgia {fmt(o.georgia, o.unit)}</div>
+              <GeorgiaStatus s={statusBySector.get(o.sector ?? "total")} />
               <div className="text-[11px] text-[#38bdf8]">{o.action}</div>
               <div className="text-[10px] text-[#64748b]">BLS {o.source} · {o.period}</div>
               <OpportunityBrief o={o} />
@@ -166,6 +191,37 @@ export default function StateCompetitorBoard() {
         </div>
       )}
     </section>
+  );
+}
+
+const STATUS_TONE: Record<SectorStatus["level"], string> = {
+  critical: "text-[#f43f5e] border-[#f43f5e]/40",
+  watch: "text-[#f59e0b] border-[#f59e0b]/30",
+  stable: "text-[#10b981] border-[#10b981]/30",
+  nodata: "text-[#94a3b8] border-white/10",
+};
+
+function StatusCard({ s, onSelect }: { s: SectorStatus; onSelect: () => void }) {
+  return (
+    <button onClick={onSelect} className={`glass-card rounded-lg border p-2.5 text-left space-y-1 ${STATUS_TONE[s.level]}`}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-white text-[11px] font-bold">{s.label}</span>
+        <span className="text-[10px] whitespace-nowrap">{s.status}</span>
+      </div>
+      <div className="text-[10px] text-[#cbd5e1]">{s.why}</div>
+      {s.level !== "nodata" && <div className="text-[10px] text-[#64748b]">BLS {s.source} · data grade [A] · {s.statesAhead} states ahead of Georgia on this measure</div>}
+    </button>
+  );
+}
+
+/** Georgia's own status in the card's sector: the same badge for every competitor state, from Georgia's BLS figures only. */
+function GeorgiaStatus({ s }: { s?: SectorStatus }) {
+  if (!s) return null;
+  return (
+    <div className={`text-[10px] rounded border px-1.5 py-0.5 ${STATUS_TONE[s.level]}`}>
+      <span className="font-bold">Georgia status: {s.status}</span>
+      {s.level !== "nodata" && <> · {s.metricLabel} {s.value! > 0 ? "+" : ""}{s.value}% · rank {s.rank} of {s.compared} (BLS {s.source})</>}
+    </div>
   );
 }
 
