@@ -24,7 +24,7 @@ export const BEAM_ALPHA = Math.min(255, 70 * HEADLIGHT_GAIN);
 const clamp1 = (v: V3): V3 => v.map((x) => Math.min(1, x)) as V3;
 const TAIL: V3 = [1, 0.08, 0.06];
 const box = (z0: number, z1: number, xHalf: number, y0: number, y1: number, color: V3, cx: number) => ({ z0, z1, bottom: [xHalf, y0, y1] as V3, top: [xHalf, y0, y1] as V3, color, cx });
-const LAMP_Z: Record<VehicleKind, { head: number; tail: number }> = { car: { head: 0.6, tail: 0.62 }, bus: { head: 0.6, tail: 0.8 }, truck: { head: 0.7, tail: 0.9 }, semi: { head: 0.8, tail: 1.0 } };
+const LAMP_Z: Record<VehicleKind, { head: number; tail: number }> = { car: { head: 0.6, tail: 0.62 }, 'ford-f150': { head: 1.0, tail: 1.05 }, 'mercedes-e': { head: 0.72, tail: 0.8 }, 'porsche-911': { head: 0.58, tail: 0.75 }, fedex: { head: 0.9, tail: 1.0 }, bus: { head: 0.6, tail: 0.8 }, truck: { head: 0.7, tail: 0.9 }, semi: { head: 0.8, tail: 1.0 } };
 
 /** Head and tail lamp boxes, a few cm proud of the body, drawn unlit (full brightness). */
 export function nightLampMesh(kind: VehicleKind): CarMesh {

@@ -1,4 +1,4 @@
-import { VEHICLE_DIMS_M, VM1_2022, vehicleKind, type VehicleKind } from './vehicle-meshes';
+import { LIGHT_KINDS, VEHICLE_DIMS_M, VM1_2022, vehicleKind, type VehicleKind } from './vehicle-meshes';
 /**
  * Agent-based traffic SIMULATION along motorway polylines (linear referencing). These are synthetic agents,
  * not observed vehicles: 30% of each line is a deterministic jam zone (200 vehicles/km at 15 km/h); the rest is
@@ -160,8 +160,9 @@ export const LANE_WIDTH_M = 12 * 0.3048;
 export const LANE_CHANGE_MS = 0.9;
 /** IDM parameters by kind. T, s0 and b follow traffic-simulation.de/info/info_IDM.html (car / truck columns); a is inside its stated
  * realistic 0.8–2.5 m/s² range. v0 = road speed × the driver's factor (heavy vehicles a little slower; spread is an estimate). */
+const CAR_IDM = { a: 1.2, b: 3.0, T: 1.5, v0Lo: 0.9, v0Hi: 1.12 };
 export const IDM: Record<VehicleKind, { a: number; b: number; T: number; v0Lo: number; v0Hi: number }> = {
-  car: { a: 1.2, b: 3.0, T: 1.5, v0Lo: 0.9, v0Hi: 1.12 },
+  ...(Object.fromEntries(LIGHT_KINDS.map((k) => [k, CAR_IDM])) as Record<'car' | 'ford-f150' | 'mercedes-e' | 'porsche-911' | 'fedex', typeof CAR_IDM>),
   bus: { a: 0.8, b: 2.0, T: 1.7, v0Lo: 0.88, v0Hi: 1.0 },
   truck: { a: 0.8, b: 2.0, T: 1.7, v0Lo: 0.88, v0Hi: 1.0 },
   semi: { a: 0.6, b: 2.0, T: 1.7, v0Lo: 0.85, v0Hi: 0.98 },

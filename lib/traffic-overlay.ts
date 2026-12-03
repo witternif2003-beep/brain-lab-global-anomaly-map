@@ -8,7 +8,7 @@ import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_F
 import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
 import { ASPHALT_FULL_ZOOM, BRIDGE_DECK_MIN_ZOOM, ROAD_CLASSES as OVERLAY_ROAD_CLASSES, ROAD_ASPHALT_COLOR, ROAD_WIDTH_M } from './ga-roads-overlay';
 import { CAR_LAMP_BLOCKS, carMesh, carPaint } from './car-mesh';
-import { VEHICLE_KINDS, vehicleMeshes } from './vehicle-meshes';
+import { FEDEX_LOGO_URL, LIGHT_KINDS, MIX_SOURCE, VEHICLE_KINDS, VEHICLE_PLURAL, fedexLogoMesh, simVehicleTitle, tailLampMesh, vehicleMeshes } from './vehicle-meshes';
 import { BEAM_ALPHA, beamMesh, isNight, nightLampMesh } from './vehicle-lights';
 import { bridgeDeckMesh, type DeckSpan } from './bridge-mesh';
 
@@ -205,6 +205,8 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
   const [{ Popup: PopupCtor }, { MapLibreOverlay }, { SimpleMeshLayer }] = await Promise.all([import('maplibre-gl'), import('@deck.gl/maplibre'), import('@deck.gl/mesh-layers')]);
   const meshes = Object.fromEntries(VEHICLE_KINDS.map((k) => [k, vehicleMeshes(k)])) as Record<(typeof VEHICLE_KINDS)[number], ReturnType<typeof vehicleMeshes>>;
   const lampMesh = carMesh(CAR_LAMP_BLOCKS);
+  const tailLamps = Object.fromEntries(LIGHT_KINDS.map((k) => [k, tailLampMesh(k)])) as Record<string, ReturnType<typeof tailLampMesh>>;
+  const logoMesh = fedexLogoMesh();
   const lights = Object.fromEntries(VEHICLE_KINDS.map((k) => [k, { lamps: nightLampMesh(k), beam: beamMesh(k) }])) as Record<(typeof VEHICLE_KINDS)[number], { lamps: ReturnType<typeof nightLampMesh>; beam: ReturnType<typeof beamMesh> }>;
   let night = false;
   let byKind = new Map<string, CarAgent[]>();
@@ -241,7 +243,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     box.style.cssText = 'font:12px/1.4 ui-monospace,monospace;color:#d0e8ff';
     const head = document.createElement('div');
     head.style.cssText = 'font-weight:700;color:#00ffff';
-    head.textContent = `SIM ${car.kind === 'semi' ? 'big rig' : car.kind} (simulated, not a real vehicle)`;
+    head.textContent = simVehicleTitle(car.kind);
     const rows = [0, 1, 2, 3].map(() => box.appendChild(document.createElement('div')));
     box.prepend(head);
     fillPopup(rows, car);
@@ -357,7 +359,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       swatches: [
         { label: onFlow ? 'SIM under 36 km/h' : 'simulated jam', color: '#ff0000', count: jam },
         { label: onFlow ? 'SIM 36 km/h or faster' : 'simulated free flow', color: '#00ffff', count: sim.agents.length - jam },
-        ...VEHICLE_KINDS.map((k) => ({ label: `SIM ${k === 'semi' ? 'big rigs' : `${k}s`} (FHWA VM-1 2022 mix)`, color: '#9aa4ad', count: byKind.get(k)?.length ?? 0 })),
+        ...VEHICLE_KINDS.map((k) => ({ label: `SIM ${VEHICLE_PLURAL[k]} (${MIX_SOURCE[k]})`, color: '#9aa4ad', count: byKind.get(k)?.length ?? 0 })),
       ],
     });
   };
@@ -436,7 +438,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
         ...VEHICLE_KINDS.flatMap((k) => {
           const data = byKind.get(k) ?? [];
           return [
-            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}`, data, visible: data.length > 0, mesh: meshes[k].body, getPosition: pos, getOrientation: ori, getColor: (d) => [...carPaint(d.id), 255], material: { ambient: 0.45, diffuse: 0.65, shininess: 64, specularColor: [150, 154, 160] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
+            new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}`, data, visible: data.length > 0, mesh: meshes[k].body, getPosition: pos, getOrientation: ori, getColor: k === 'fedex' ? [244, 244, 242, 255] : (d) => [...carPaint(d.id), 255], material: { ambient: 0.45, diffuse: 0.65, shininess: 64, specularColor: [150, 154, 160] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-detail`, data, visible: data.length > 0, mesh: meshes[k].detail, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: { ambient: 0.5, diffuse: 0.5, shininess: 96, specularColor: [200, 205, 215] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
           ];
         }),
@@ -448,7 +450,11 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
             new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-night-lamps`, data, visible: on, mesh: lights[k].lamps, getPosition: pos, getOrientation: ori, getColor: [255, 255, 255, 255], material: false, updateTriggers: { getPosition: frame, getOrientation: frame } }),
           ];
         }),
-        new SimpleMeshLayer<CarAgent>({ id: 'ga-traffic-sim-car-lamps', data: byKind.get('car') ?? [], mesh: lampMesh, getPosition: pos, getOrientation: ori, getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : night ? [210, 22, 18, 255] : [120, 14, 14, 255]), material: false, updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame } }),
+        ...LIGHT_KINDS.map((k) => {
+          const data = byKind.get(k) ?? [];
+          return new SimpleMeshLayer<CarAgent>({ id: `ga-traffic-sim-${k}-lamps`, data, visible: data.length > 0, mesh: tailLamps[k], getPosition: pos, getOrientation: ori, getColor: (d) => (d.speed < SLOW_MS ? [255, 36, 30, 255] : night ? [210, 22, 18, 255] : [120, 14, 14, 255]), material: false, updateTriggers: { getPosition: frame, getOrientation: frame, getColor: frame } });
+        }),
+        new SimpleMeshLayer<CarAgent>({ id: 'ga-traffic-sim-fedex-logo', data: byKind.get('fedex') ?? [], visible: (byKind.get('fedex')?.length ?? 0) > 0, mesh: logoMesh, texture: FEDEX_LOGO_URL, getPosition: pos, getOrientation: ori, material: { ambient: 0.6, diffuse: 0.45, shininess: 8, specularColor: [30, 30, 30] }, updateTriggers: { getPosition: frame, getOrientation: frame }, pickable: true, onClick }),
       ],
     });
     raf = requestAnimationFrame(draw);
