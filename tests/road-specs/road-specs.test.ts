@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { FT, SPEC_LAYER, bearingDiff, centreWarrant, edgeWarrant, estimateSpec, matchSegments, runs, specFromHpms, specProps, type HpmsAttrs } from '../../lib/road-specs/specs';
-import { buildSpecFeatures, clipLine, encodeSpecTile, tileBounds } from '../../lib/road-specs/tile';
+import { FT, HPMS_SOURCES, SPEC_LAYER, bearingDiff, centreWarrant, edgeWarrant, estimateSpec, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs } from '../../lib/road-specs/specs';
+import { buildSpecFeatures, clipLine, fetchHpms, encodeSpecTile, tileBounds } from '../../lib/road-specs/tile';
 import { specLayerSpecs, specPopupHtml } from '../../lib/road-specs/layer';
 
 const local = (o: Partial<HpmsAttrs> = {}): HpmsAttrs => ({ f_system: 7, facility_type: 2, through_lanes: 2, lane_width: 10, aadt: null, urban_id: 3817, sample_id: null, ...o });
@@ -88,4 +88,31 @@ test('layer specs: one asphalt layer plus warranted paint only, popup states the
   assert.match(html, /20 ft paved travel way/);
   assert.match(html, /not a sample-panel measurement/);
   assert.match(html, /none warranted/);
+});
+
+test('HPMS outage: falls back to the FHWA national 2024 copy and labels the year', async () => {
+  const b = tileBounds(15, 8724, 13115);
+  const seen: string[] = [];
+  const fetcher = (async (url: string) => {
+    seen.push(String(url));
+    if (String(url).startsWith(HPMS_SOURCES[0].layer)) return new Response(JSON.stringify({ error: { code: 500, message: 'The connection attempt failed.' } }), { status: 200 });
+    return new Response(JSON.stringify({ type: 'FeatureCollection', features: [{ properties: { ROUTE_ID: 'R1', F_SYSTEM: 4, FACILITY_TYPE: 2, THROUGH_LANES: 4, LANE_WIDTH: null, SAMPLE_ID: null }, geometry: { type: 'LineString', coordinates: [[b.w, b.s], [b.e, b.s]] } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const r = await fetchHpms(8724, 13115, fetcher);
+  assert.equal(seen.length, 2);
+  assert.equal(r.year, 2024);
+  assert.match(seen[1], /STATE_ID%3D13/);
+  assert.equal(r.lines[0].attrs.through_lanes, 4, 'uppercase national fields are normalised');
+  const s = specFromHpmsLanes(r.lines[0].attrs, false, 'secondary')!;
+  assert.equal(s.source, 'hpms-lanes');
+  assert.equal(s.lanes, 4);
+  assert.equal(specFromHpms(r.lines[0].attrs, false), null, 'no reported lane width is never shown as a measured one');
+  const html = specPopupHtml({ ...specProps('secondary', s), hpms_year: 2024 });
+  assert.match(html, /FHWA HPMS 2024 lane count; lane width not reported/);
+});
+
+test('HPMS outage on every source fails closed to labelled estimates', async () => {
+  const fetcher = (async () => new Response(JSON.stringify({ error: { message: 'down' } }), { status: 200 })) as unknown as typeof fetch;
+  await assert.rejects(fetchHpms(8724, 13115, fetcher));
+  assert.equal(specFromHpmsLanes(local({ through_lanes: null }), false, 'minor'), null);
 });

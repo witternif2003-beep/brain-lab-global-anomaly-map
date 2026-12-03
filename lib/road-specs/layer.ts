@@ -76,11 +76,12 @@ export function addRoadSpecLayers(map: MapLibreMap, popup?: (lngLat: unknown, ht
 }
 
 const SRC_LABEL: Record<string, string> = {
-  'hpms-sample': 'FHWA HPMS 2025 sample-panel section',
-  'hpms-inventory': 'FHWA HPMS 2025 inventory (GDOT-reported; lane width coded to the nearest foot, not a sample-panel measurement)',
+  'hpms-sample': 'FHWA HPMS {year} sample-panel section',
+  'hpms-inventory': 'FHWA HPMS {year} inventory (GDOT-reported; lane width coded to the nearest foot, not a sample-panel measurement)',
+  'hpms-lanes': 'FHWA HPMS {year} lane count; lane width not reported for this section, so the street-type lane width is used',
   estimate: 'Estimate — no HPMS section matched this street',
 };
 export function specPopupHtml(p: Record<string, unknown>): string {
   const paint = [Number(p.centre) > 0 && 'centre line', Number(p.edge) > 0 && 'edge lines', Number(p.lane_lines) > 0 && 'lane lines'].filter(Boolean).join(', ') || 'none warranted';
-  return `<b>${p.width_ft} ft paved travel way</b> (${p.lanes} × ${p.lane_ft} ft lanes${Number(p.oneway) ? ', one-way' : ''})<br>Source: ${SRC_LABEL[String(p.src)] ?? p.src}<br>MUTCD 11th Ed. markings: ${paint}${Number(p.aadt) >= 0 ? `<br>AADT ${p.aadt}` : ''}`;
+  return `<b>${p.width_ft} ft paved travel way</b> (${p.lanes} × ${p.lane_ft} ft lanes${Number(p.oneway) ? ', one-way' : ''})<br>Source: ${(SRC_LABEL[String(p.src)] ?? String(p.src)).replace('{year}', String(p.hpms_year ?? 2025))}<br>MUTCD 11th Ed. markings: ${paint}${Number(p.aadt) >= 0 ? `<br>AADT ${p.aadt}` : ''}`;
 }

@@ -1,5 +1,5 @@
 import { buildSpecTile } from '@/lib/road-specs/tile';
-import { HPMS_DATA_YEAR, SPEC_TILE_ZOOM } from '@/lib/road-specs/specs';
+import { HPMS_SOURCES, SPEC_TILE_ZOOM } from '@/lib/road-specs/specs';
 
 export const runtime = 'nodejs';
 
@@ -16,9 +16,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ z: stri
     return new Response(pbf as BodyInit, {
       headers: {
         'content-type': 'application/x-protobuf',
-        'cache-control': stats.hpms === 'ok' ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800' : 'public, max-age=60, s-maxage=300',
-        'x-road-spec-source': `OpenStreetMap via OpenFreeMap; FHWA HPMS ${HPMS_DATA_YEAR} Georgia; MUTCD 11th Edition`,
+        'cache-control': stats.hpms === 'ok' && stats.hpmsYear === HPMS_SOURCES[0].year ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800' : 'public, max-age=60, s-maxage=300',
+        'x-road-spec-source': `OpenStreetMap via OpenFreeMap; FHWA HPMS ${stats.hpmsYear ?? 'unavailable'} Georgia; MUTCD 11th Edition`,
         'x-road-spec-hpms': stats.hpms,
+        'x-road-spec-hpms-year': String(stats.hpmsYear ?? ''),
         'x-road-spec-segments': String(stats.osmSegments),
         'x-road-spec-matched': String(stats.matchedSegments),
         'x-road-spec-hpms-sections': String(stats.hpmsSections),

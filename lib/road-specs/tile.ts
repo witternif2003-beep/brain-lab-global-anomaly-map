@@ -2,12 +2,12 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import geojsonvt from 'geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { SIDE_STREET_CLASSES, SPEC_LAYER, SPEC_TILE_ZOOM, estimateSpec, hpmsQueryUrl, matchSegments, runs, specFromHpms, specProps, type HpmsAttrs, type HpmsLine } from './specs';
+import { SIDE_STREET_CLASSES, SPEC_LAYER, SPEC_TILE_ZOOM, estimateSpec, HPMS_SOURCES, hpmsQueryUrl, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs, type HpmsLine } from './specs';
 
 type P = [number, number];
 export interface OsmLine { cls: string; oneway: boolean; coords: P[] }
 export interface SpecFeature { type: 'Feature'; properties: Record<string, string | number>; geometry: { type: 'LineString'; coordinates: P[] } }
-export interface SpecStats { osmSegments: number; matchedSegments: number; hpms: 'ok' | 'unavailable'; hpmsSections: number }
+export interface SpecStats { osmSegments: number; matchedSegments: number; hpms: 'ok' | 'unavailable'; hpmsSections: number; hpmsYear: number | null }
 
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
 const SIDE = new Set<string>(SIDE_STREET_CLASSES);
@@ -43,16 +43,19 @@ export function clipLine(coords: P[], b: { w: number; s: number; e: number; n: n
 }
 
 /** Side-street features with source dimensions: each OSM line is split where its matched HPMS section changes. */
-export function buildSpecFeatures(osm: OsmLine[], hpms: HpmsLine[], lat0: number): { features: SpecFeature[]; matched: number; segments: number } {
+export function buildSpecFeatures(osm: OsmLine[], hpms: HpmsLine[], lat0: number, hpmsYear: number | null = null): { features: SpecFeature[]; matched: number; segments: number } {
   const features: SpecFeature[] = [];
   let matched = 0, segments = 0;
   for (const l of osm) {
     const m = matchSegments(l.coords, hpms, lat0);
     segments += m.length;
     for (const r of runs(l.coords, m)) {
-      const spec = (r.line >= 0 && specFromHpms(hpms[r.line].attrs, l.oneway)) || estimateSpec(l.cls, l.oneway);
+      const a = r.line >= 0 ? hpms[r.line].attrs : null;
+      const spec = (a && (specFromHpms(a, l.oneway) || specFromHpmsLanes(a, l.oneway, l.cls))) || estimateSpec(l.cls, l.oneway);
       if (spec.source !== 'estimate') matched += r.coords.length - 1;
-      features.push({ type: 'Feature', properties: specProps(l.cls, spec), geometry: { type: 'LineString', coordinates: r.coords } });
+      const props = specProps(l.cls, spec);
+      if (spec.source !== 'estimate' && hpmsYear != null) props.hpms_year = hpmsYear;
+      features.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: r.coords } });
     }
   }
   return { features, matched, segments };
@@ -94,25 +97,34 @@ export async function fetchOsmSideStreets(x: number, y: number, fetcher: typeof 
   return out;
 }
 
-export async function fetchHpms(x: number, y: number, fetcher: typeof fetch = fetch): Promise<HpmsLine[]> {
+/** HPMS sections for the tile from the first source that answers; ArcGIS reports outages as HTTP 200 with an `error` body. */
+export async function fetchHpms(x: number, y: number, fetcher: typeof fetch = fetch): Promise<{ lines: HpmsLine[]; year: number }> {
   const b = tileBounds(SPEC_TILE_ZOOM, x, y);
   const pad = 0.0002;
-  const res = await fetcher(hpmsQueryUrl(b.w - pad, b.s - pad, b.e + pad, b.n + pad));
-  if (!res.ok) throw new Error(`hpms ${res.status}`);
-  const fc = (await res.json()) as { features?: Array<{ properties: HpmsAttrs; geometry: { type: string; coordinates: unknown } | null }> };
-  const out: HpmsLine[] = [];
-  for (const f of fc.features ?? []) {
-    const g = f.geometry;
-    if (!g) continue;
-    const lines = g.type === 'LineString' ? [g.coordinates as P[]] : g.type === 'MultiLineString' ? (g.coordinates as P[][]) : [];
-    for (const l of lines) out.push({ attrs: f.properties, coords: l });
+  let last: unknown = null;
+  for (const src of HPMS_SOURCES) {
+    try {
+      const res = await fetcher(hpmsQueryUrl(b.w - pad, b.s - pad, b.e + pad, b.n + pad, src));
+      if (!res.ok) throw new Error(`hpms ${res.status}`);
+      const fc = (await res.json()) as { error?: { message?: string }; features?: Array<{ properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } | null }> };
+      if (fc.error || !Array.isArray(fc.features)) throw new Error(`hpms ${src.year}: ${fc.error?.message ?? 'no features array'}`);
+      const out: HpmsLine[] = [];
+      for (const f of fc.features) {
+        const g = f.geometry;
+        if (!g) continue;
+        const attrs = Object.fromEntries(Object.entries(f.properties ?? {}).map(([k, v]) => [k.toLowerCase(), v])) as unknown as HpmsAttrs;
+        const lines = g.type === 'LineString' ? [g.coordinates as P[]] : g.type === 'MultiLineString' ? (g.coordinates as P[][]) : [];
+        for (const l of lines) out.push({ attrs, coords: l });
+      }
+      return { lines: out, year: src.year };
+    } catch (e) { last = e; }
   }
-  return out;
+  throw last ?? new Error('hpms: no source');
 }
 
 export async function buildSpecTile(x: number, y: number, fetcher: typeof fetch = fetch): Promise<{ pbf: Uint8Array; stats: SpecStats }> {
   const [osm, hpms] = await Promise.all([fetchOsmSideStreets(x, y, fetcher), fetchHpms(x, y, fetcher).catch(() => null)]);
   const b = tileBounds(SPEC_TILE_ZOOM, x, y);
-  const { features, matched, segments } = buildSpecFeatures(osm, hpms ?? [], (b.n + b.s) / 2);
-  return { pbf: encodeSpecTile(features, SPEC_TILE_ZOOM, x, y), stats: { osmSegments: segments, matchedSegments: matched, hpms: hpms ? 'ok' : 'unavailable', hpmsSections: hpms?.length ?? 0 } };
+  const { features, matched, segments } = buildSpecFeatures(osm, hpms?.lines ?? [], (b.n + b.s) / 2, hpms?.year ?? null);
+  return { pbf: encodeSpecTile(features, SPEC_TILE_ZOOM, x, y), stats: { osmSegments: segments, matchedSegments: matched, hpms: hpms ? 'ok' : 'unavailable', hpmsSections: hpms?.lines.length ?? 0, hpmsYear: hpms?.year ?? null } };
 }

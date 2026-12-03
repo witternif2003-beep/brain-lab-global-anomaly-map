@@ -20,6 +20,14 @@ export const FT = 0.3048;
 export const IN = FT / 12;
 export const HPMS_GA_LAYER = 'https://geo.dot.gov/server/rest/services/Hosted/HPMS_FULL_GA_2025/FeatureServer/0';
 export const HPMS_DATA_YEAR = 2025;
+/** FHWA's public-domain national Full Join (2024 data, generated 2025-11-10) on ArcGIS Online; used only when the 2025 Georgia layer fails. */
+export const HPMS_NATIONAL_LAYER = 'https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/HPMS_National_Current/FeatureServer/0';
+export interface HpmsSource { layer: string; year: number; where: string }
+/** Tried in order; the first that answers with features wins. */
+export const HPMS_SOURCES: readonly HpmsSource[] = [
+  { layer: HPMS_GA_LAYER, year: HPMS_DATA_YEAR, where: 'facility_type IN (1,2)' },
+  { layer: HPMS_NATIONAL_LAYER, year: 2024, where: 'STATE_ID=13 AND FACILITY_TYPE IN (1,2)' },
+];
 export const SPEC_TILE_ZOOM = 15;
 export const SPEC_MIN_ZOOM = 16;
 export const SPEC_LAYER = 'road_specs';
@@ -43,7 +51,7 @@ export interface HpmsAttrs {
 }
 export interface HpmsLine { attrs: HpmsAttrs; coords: [number, number][] }
 
-export type SpecSource = 'hpms-sample' | 'hpms-inventory' | 'estimate';
+export type SpecSource = 'hpms-sample' | 'hpms-inventory' | 'hpms-lanes' | 'estimate';
 export interface RoadSpec {
   source: SpecSource;
   lanes: number;
@@ -96,6 +104,14 @@ export function specFromHpms(a: HpmsAttrs, osmOneway: boolean): RoadSpec | null 
     edge: edgeWarrant(a.f_system, widthFt, a.aadt, urban),
     laneLines: sameDir >= 2 ? 0.5 : 0,
   };
+}
+
+/** FHWA lane count with the class lane width, for sections whose Lane_Width is not reported (a sample-panel item). */
+export function specFromHpmsLanes(a: HpmsAttrs, osmOneway: boolean, cls: string): RoadSpec | null {
+  if (a.through_lanes == null || a.through_lanes <= 0 || a.through_lanes > 12) return null;
+  const e = ESTIMATE[cls as keyof typeof ESTIMATE] ?? ESTIMATE.minor;
+  const spec = specFromHpms({ ...a, lane_width: e.laneFt, sample_id: null }, osmOneway);
+  return spec && { ...spec, source: 'hpms-lanes' };
 }
 
 export function estimateSpec(cls: string, oneway: boolean): RoadSpec {
@@ -166,11 +182,11 @@ export function specProps(cls: string, s: RoadSpec): Record<string, string | num
   };
 }
 
-export function hpmsQueryUrl(w: number, s: number, e: number, n: number): string {
+export function hpmsQueryUrl(w: number, s: number, e: number, n: number, src: HpmsSource = HPMS_SOURCES[0]): string {
   const q = new URLSearchParams({
-    where: 'facility_type IN (1,2)', geometry: `${w},${s},${e},${n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326',
+    where: src.where, geometry: `${w},${s},${e},${n}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326',
     spatialRel: 'esriSpatialRelIntersects', outFields: 'route_id,f_system,facility_type,through_lanes,lane_width,aadt,urban_id,sample_id',
     returnGeometry: 'true', resultRecordCount: '2000', f: 'geojson',
   });
-  return `${HPMS_GA_LAYER}/query?${q}`;
+  return `${src.layer}/query?${q}`;
 }
