@@ -18,9 +18,12 @@ import {
   Eye,
   Zap,
   Compass,
+  LayoutGrid,
+  ListOrdered,
   Target,
   Radar,
   Award,
+  Landmark,
   Menu,
   X
 } from "lucide-react";
@@ -33,12 +36,18 @@ export default function Navbar() {
     { href: "/", label: "Dashboard", icon: Activity },
     { href: "/recommendations-hub", label: "P1 Recs Hub", icon: Award },
     { href: "/forensic-telemetry", label: "7k Telemetry", icon: Radar },
-    { href: "/three-pillars", label: "3 Pillars", icon: Target },
+    { href: "/three-pillars", label: "3 Pillars", icon: Target, strobe: true },
     { href: "/godseye-telemetry", label: "GodsEYE Map", icon: Eye },
     { href: "/godseye-telemetry#fbi-capabilities", label: "FBI Feeds", icon: Shield },
+    { href: "/fbi-osint", label: "FBI OSINT", icon: Radar },
     { href: "/threat-globe", label: "3D Globe", icon: Globe },
+    { href: "/lidar-splat", label: "LiDAR Splats", icon: Globe },
     { href: "/benchmarks", label: "ML Telemetry", icon: Zap },
     { href: "/county-matrix", label: "159 Counties", icon: Compass },
+    { href: "/source-pins", label: "GA Source Pins", icon: Radar },
+    { href: "/jurisdiction-cards", label: "56 Cards", icon: LayoutGrid },
+    { href: "/jurisdiction-records", label: "56 Records", icon: ListOrdered },
+    { href: "/election-sources", label: "Election Sources", icon: Landmark },
     { href: "/anomalies", label: "Anomalies", icon: ShieldAlert },
     { href: "/insider-intel", label: "Insider Intel", icon: Cpu },
     { href: "/alerts", label: "Alerts", icon: Bell },
@@ -128,8 +137,10 @@ export default function Navbar() {
                       : "text-[#94a3b8] hover:text-[#f8fafc] hover:bg-white/5"
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{link.label}</span>
+                  <span className={`flex items-center space-x-1.5${link.strobe ? " nav-strobe" : ""}`}>
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{link.label}</span>
+                  </span>
                 </Link>
               );
             })}
@@ -172,8 +183,10 @@ export default function Navbar() {
                       : "text-[#94a3b8] hover:text-white hover:bg-white/5"
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{link.label}</span>
+                  <span className={`flex items-center space-x-2 min-w-0${link.strobe ? " nav-strobe" : ""}`}>
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{link.label}</span>
+                  </span>
                 </Link>
               );
             })}
