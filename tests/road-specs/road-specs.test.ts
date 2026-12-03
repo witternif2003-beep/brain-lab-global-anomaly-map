@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { FT, HPMS_SOURCES, SPEC_LAYER, bearingDiff, centreWarrant, edgeWarrant, estimateSpec, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs } from '../../lib/road-specs/specs';
+import { FT, HPMS_SOURCES, SPEC_CLASSES, SPEC_LAYER, bearingDiff, centreWarrant, edgeWarrant, estimateSpec, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs } from '../../lib/road-specs/specs';
 import { buildSpecFeatures, clipLine, fetchHpms, encodeSpecTile, tileBounds } from '../../lib/road-specs/tile';
-import { specLayerSpecs, specPopupHtml } from '../../lib/road-specs/layer';
+import { SPEC_TILE_VERSION, specLayerSpecs, specPopupHtml } from '../../lib/road-specs/layer';
+import { ROAD_CLASSES, roadWidthM } from '../../lib/ga-roads-overlay';
 
 const local = (o: Partial<HpmsAttrs> = {}): HpmsAttrs => ({ f_system: 7, facility_type: 2, through_lanes: 2, lane_width: 10, aadt: null, urban_id: 3817, sample_id: null, ...o });
 
@@ -115,4 +116,31 @@ test('HPMS outage on every source fails closed to labelled estimates', async () 
   const fetcher = (async () => new Response(JSON.stringify({ error: { message: 'down' } }), { status: 200 })) as unknown as typeof fetch;
   await assert.rejects(fetchHpms(8724, 13115, fetcher));
   assert.equal(specFromHpmsLanes(local({ through_lanes: null }), false, 'minor'), null);
+});
+
+test('every road class: estimates equal the overlay lane table, ramps are one lane, highways keep their markings', () => {
+  assert.deepEqual([...SPEC_CLASSES], [...ROAD_CLASSES]);
+  for (const c of ROAD_CLASSES) for (const ow of [true, false]) assert.ok(Math.abs(estimateSpec(c, ow).widthM - roadWidthM(c, ow)) < 1e-9, `${c} ${ow}`);
+  const m = estimateSpec('motorway', true);
+  assert.equal(m.widthFt, 36);
+  assert.deepEqual([m.edge, m.centre, m.laneLines], [1, 0, 1]);
+  assert.deepEqual([estimateSpec('primary', false).centre, estimateSpec('minor', false).centre], [1, 0]);
+  const r = estimateSpec('motorway', true, true);
+  assert.deepEqual([r.lanes, r.widthFt, r.edge, r.laneLines], [1, 12, 0, 0]);
+});
+
+test('divided roads: a two-way HPMS section on an OSM carriageway gets half its lanes; unsplittable records fail closed', () => {
+  const c = specFromHpms(local({ f_system: 1, facility_type: 2, through_lanes: 6, lane_width: 12 }), true)!;
+  assert.deepEqual([c.lanes, c.widthFt, c.oneway, c.edge], [3, 36, true, 1]);
+  assert.equal(specFromHpms(local({ facility_type: 2, through_lanes: 5, lane_width: 12 }), true), null);
+  assert.equal(specFromHpms(local({ facility_type: 2, through_lanes: 4, lane_width: 12 }), false)!.widthFt, 48);
+});
+
+test('ramps are never matched to HPMS and spec tiles are versioned', () => {
+  const lat = 33.78, lon0 = -84.39, lon1 = -84.389;
+  const hpms = [{ attrs: local({ f_system: 1, through_lanes: 8, lane_width: 12 }), coords: [[lon0, lat], [lon1, lat]] as [number, number][] }];
+  const { features } = buildSpecFeatures([{ cls: 'motorway', oneway: true, ramp: true, coords: [[lon0, lat], [lon1, lat]] }], hpms, lat, 2024);
+  assert.equal(features[0].properties.src, 'estimate');
+  assert.equal(features[0].properties.width_ft, 12);
+  assert.ok(SPEC_TILE_VERSION >= 2);
 });

@@ -2,15 +2,15 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import geojsonvt from 'geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import { SIDE_STREET_CLASSES, SPEC_LAYER, SPEC_TILE_ZOOM, estimateSpec, HPMS_SOURCES, hpmsQueryUrl, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs, type HpmsLine } from './specs';
+import { SPEC_CLASSES, SPEC_LAYER, SPEC_TILE_ZOOM, estimateSpec, HPMS_SOURCES, hpmsQueryUrl, matchSegments, runs, specFromHpms, specFromHpmsLanes, specProps, type HpmsAttrs, type HpmsLine } from './specs';
 
 type P = [number, number];
-export interface OsmLine { cls: string; oneway: boolean; coords: P[] }
+export interface OsmLine { cls: string; oneway: boolean; ramp?: boolean; coords: P[] }
 export interface SpecFeature { type: 'Feature'; properties: Record<string, string | number>; geometry: { type: 'LineString'; coordinates: P[] } }
 export interface SpecStats { osmSegments: number; matchedSegments: number; hpms: 'ok' | 'unavailable'; hpmsSections: number; hpmsYear: number | null }
 
 export const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
-const SIDE = new Set<string>(SIDE_STREET_CLASSES);
+const SPEC = new Set<string>(SPEC_CLASSES);
 
 export function tileBounds(z: number, x: number, y: number): { w: number; s: number; e: number; n: number } {
   const n2 = 2 ** z;
@@ -42,16 +42,16 @@ export function clipLine(coords: P[], b: { w: number; s: number; e: number; n: n
   return out;
 }
 
-/** Side-street features with source dimensions: each OSM line is split where its matched HPMS section changes. */
+/** Road features with source dimensions (ramps are never matched: HPMS ramps are Facility_Type 4, excluded by the query): each OSM line is split where its matched HPMS section changes. */
 export function buildSpecFeatures(osm: OsmLine[], hpms: HpmsLine[], lat0: number, hpmsYear: number | null = null): { features: SpecFeature[]; matched: number; segments: number } {
   const features: SpecFeature[] = [];
   let matched = 0, segments = 0;
   for (const l of osm) {
-    const m = matchSegments(l.coords, hpms, lat0);
+    const m = matchSegments(l.coords, l.ramp ? [] : hpms, lat0);
     segments += m.length;
     for (const r of runs(l.coords, m)) {
       const a = r.line >= 0 ? hpms[r.line].attrs : null;
-      const spec = (a && (specFromHpms(a, l.oneway) || specFromHpmsLanes(a, l.oneway, l.cls))) || estimateSpec(l.cls, l.oneway);
+      const spec = (a && (specFromHpms(a, l.oneway) || specFromHpmsLanes(a, l.oneway, l.cls))) || estimateSpec(l.cls, l.oneway, l.ramp);
       if (spec.source !== 'estimate') matched += r.coords.length - 1;
       const props = specProps(l.cls, spec);
       if (spec.source !== 'estimate' && hpmsYear != null) props.hpms_year = hpmsYear;
@@ -75,7 +75,7 @@ async function ofmTileUrl(fetcher: typeof fetch): Promise<string> {
   return ofmTemplate.url;
 }
 
-/** OSM side streets from the parent z14 OpenFreeMap tile, clipped to the z15 tile; bridge decks excluded as in the road overlay. */
+/** OSM roads from the parent z14 OpenFreeMap tile, clipped to the z15 tile; bridge decks and tunnels excluded as in the road overlay at street zoom. */
 export async function fetchOsmSideStreets(x: number, y: number, fetcher: typeof fetch = fetch): Promise<OsmLine[]> {
   const px = x >> 1, py = y >> 1;
   const url = (await ofmTileUrl(fetcher)).replace('{z}', '14').replace('{x}', String(px)).replace('{y}', String(py));
@@ -88,11 +88,12 @@ export async function fetchOsmSideStreets(x: number, y: number, fetcher: typeof 
   for (let i = 0; layer && i < layer.length; i++) {
     const f = layer.feature(i);
     const cls = String(f.properties.class ?? '');
-    if (!SIDE.has(cls) || f.properties.brunnel === 'bridge') continue;
+    if (!SPEC.has(cls) || f.properties.brunnel === 'bridge' || f.properties.brunnel === 'tunnel') continue;
     const g = f.toGeoJSON(px, py, 14).geometry as { type: string; coordinates: unknown };
     const lines = g.type === 'LineString' ? [g.coordinates as P[]] : g.type === 'MultiLineString' ? (g.coordinates as P[][]) : [];
     const oneway = Number(f.properties.oneway ?? 0) === 1;
-    for (const l of lines) for (const c of clipLine(l, b)) out.push({ cls, oneway, coords: c });
+    const ramp = Number(f.properties.ramp ?? 0) === 1;
+    for (const l of lines) for (const c of clipLine(l, b)) out.push({ cls, oneway, ramp, coords: c });
   }
   return out;
 }

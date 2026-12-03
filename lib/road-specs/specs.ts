@@ -1,3 +1,4 @@
+import { ROAD_CLASSES, ROAD_LANES } from '../ga-roads-overlay';
 /**
  * Side-street dimensions from source records, in US customary units.
  *
@@ -32,10 +33,10 @@ export const SPEC_TILE_ZOOM = 15;
 export const SPEC_MIN_ZOOM = 16;
 export const SPEC_LAYER = 'road_specs';
 /** OpenMapTiles classes treated as side streets. */
-export const SIDE_STREET_CLASSES = ['minor', 'service'] as const;
-/** Class estimates when no HPMS section matches (ft), the same values `ROAD_WIDTH_M` already draws. */
-export const ESTIMATE = { minor: { lanes: 2, laneFt: 10 }, service: { lanes: 1, laneFt: 12 } } as const;
-/** Match gates: in a Midtown Atlanta z14 tile HPMS local vertices sat a median 0.95 m and p95 3.05 m from OSM lines. */
+/** Every OpenMapTiles road class drawn from spec tiles at street zoom (the same classes as the estimate overlay). */
+export const SPEC_CLASSES = ROAD_CLASSES;
+/** Classes whose estimates keep the estimate overlay's MUTCD markings; local and service streets have none warranted. */
+const MARKED_ESTIMATE = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
 export const MATCH_MAX_M = 8;
 export const MATCH_MAX_BEARING_DEG = 25;
 
@@ -89,10 +90,17 @@ export function edgeWarrant(fSystem: number | null, widthFt: number, aadt: numbe
   return 0;
 }
 
+/**
+ * HPMS Through_Lanes on a two-way (Facility_Type 2) section counts both directions. OSM maps a divided road as two one-way
+ * carriageways, so each carriageway gets half; an odd total can't be split from the record and fails closed (null, so the
+ * caller labels an estimate). A one-way (Facility_Type 1) section stays one-way even where OSM lacks the tag.
+ */
 export function specFromHpms(a: HpmsAttrs, osmOneway: boolean): RoadSpec | null {
   if (a.through_lanes == null || a.lane_width == null || a.through_lanes <= 0 || a.lane_width <= 0) return null;
-  const oneway = a.facility_type === 1 ? true : a.facility_type === 2 ? false : osmOneway;
-  const lanes = a.through_lanes;
+  const carriageway = osmOneway && a.facility_type === 2;
+  if (carriageway && a.through_lanes % 2 !== 0) return null;
+  const oneway = carriageway || a.facility_type === 1 || (a.facility_type !== 2 && osmOneway);
+  const lanes = carriageway ? a.through_lanes / 2 : a.through_lanes;
   const laneFt = a.lane_width;
   const widthFt = lanes * laneFt;
   const urban = isUrban(a);
@@ -109,15 +117,18 @@ export function specFromHpms(a: HpmsAttrs, osmOneway: boolean): RoadSpec | null 
 /** FHWA lane count with the class lane width, for sections whose Lane_Width is not reported (a sample-panel item). */
 export function specFromHpmsLanes(a: HpmsAttrs, osmOneway: boolean, cls: string): RoadSpec | null {
   if (a.through_lanes == null || a.through_lanes <= 0 || a.through_lanes > 12) return null;
-  const e = ESTIMATE[cls as keyof typeof ESTIMATE] ?? ESTIMATE.minor;
-  const spec = specFromHpms({ ...a, lane_width: e.laneFt, sample_id: null }, osmOneway);
+  const spec = specFromHpms({ ...a, lane_width: (ROAD_LANES[cls] ?? ROAD_LANES.minor).laneFt, sample_id: null }, osmOneway);
   return spec && { ...spec, source: 'hpms-lanes' };
 }
 
-export function estimateSpec(cls: string, oneway: boolean): RoadSpec {
-  const e = ESTIMATE[cls as keyof typeof ESTIMATE] ?? ESTIMATE.minor;
-  const widthFt = e.lanes * e.laneFt;
-  return { source: 'estimate', lanes: e.lanes, laneFt: e.laneFt, widthFt, widthM: widthFt * FT, fSystem: null, aadt: null, oneway, centre: 0, edge: 0, laneLines: 0 };
+/** Class estimate from the overlay's lane table; ramps are one lane of their class and carry no markings. */
+export function estimateSpec(cls: string, oneway: boolean, ramp = false): RoadSpec {
+  const l = ROAD_LANES[cls] ?? ROAD_LANES.minor;
+  const lanes = ramp ? 1 : oneway ? l.oneway : l.twoWay;
+  const widthFt = lanes * l.laneFt;
+  const marked = !ramp && MARKED_ESTIMATE.has(cls);
+  const sameDir = oneway ? lanes : lanes / 2;
+  return { source: 'estimate', lanes, laneFt: l.laneFt, widthFt, widthM: widthFt * FT, fSystem: null, aadt: null, oneway, centre: marked && !oneway ? 1 : 0, edge: marked ? 1 : 0, laneLines: marked && sameDir >= 2 ? 1 : 0 };
 }
 
 type P = [number, number];

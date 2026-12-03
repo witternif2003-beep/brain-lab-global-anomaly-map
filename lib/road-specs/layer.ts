@@ -1,12 +1,14 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { M_PER_PX_Z16, ROAD_ASPHALT_COLOR } from '../ga-roads-overlay';
 import { DASH, DOUBLE_GAP_M, LINE_W_M, MARKING_LAYER_PREFIX } from '../road-markings';
-import { SIDE_STREET_CLASSES, SPEC_LAYER, SPEC_MIN_ZOOM, SPEC_TILE_ZOOM } from './specs';
+import { SPEC_CLASSES, SPEC_LAYER, SPEC_MIN_ZOOM, SPEC_TILE_ZOOM } from './specs';
 
 export const SPEC_SOURCE = 'ga-road-specs';
 export const SPEC_LAYER_PREFIX = 'ga-road-spec-';
 const OLD_ROAD_LAYERS = ['ga-roads-casing', 'ga-roads-line'];
-const SIDE = ['literal', [...SIDE_STREET_CLASSES]];
+const SPEC = ['literal', [...SPEC_CLASSES]];
+/** Bumped when tile content changes so browsers and the CDN don't serve older tiles (v2: every road class, not just side streets). */
+export const SPEC_TILE_VERSION = 2;
 const COLOR = { white: '#f1f1ec', yellow: '#f2c230' } as const;
 /** Metres (a number or a feature-property expression) to CSS px, exponential so ground size holds between stops. */
 export const geoPx = (m: unknown, minPx = 0) => ['interpolate', ['exponential', 2], ['zoom'], 16, ['max', minPx, ['*', m, 1 / M_PER_PX_Z16]], 22, ['max', minPx, ['*', m, 64 / M_PER_PX_Z16]]];
@@ -31,15 +33,15 @@ export function specLayerSpecs(): Spec[] {
   return out;
 }
 
-const sideHidden = ['any', ['<', ['zoom'], SPEC_MIN_ZOOM], ['!', ['in', ['get', 'class'], SIDE]]];
+const specHidden = ['any', ['<', ['zoom'], SPEC_MIN_ZOOM], ['!', ['in', ['get', 'class'], SPEC]]];
 
 /**
- * Adds side streets drawn from `/api/ga-road-specs` (z15 tiles, overzoomed to 22) and hands side streets over from the
+ * Adds roads drawn from `/api/ga-road-specs` (z15 tiles, overzoomed to 22) and hands every road class over from the
  * class-estimate overlay at SPEC_MIN_ZOOM. Three tile errors restore the estimate overlay so streets never disappear.
  */
 export function addRoadSpecLayers(map: MapLibreMap, popup?: (lngLat: unknown, html: string) => void): number {
   if (map.getSource(SPEC_SOURCE) || typeof location === 'undefined') return 0;
-  map.addSource(SPEC_SOURCE, { type: 'vector', tiles: [`${location.origin}/api/ga-road-specs/{z}/{x}/{y}`], minzoom: SPEC_TILE_ZOOM, maxzoom: SPEC_TILE_ZOOM, attribution: 'Side-street widths: FHWA HPMS 2025 (GDOT) · markings per MUTCD 11th Ed.' } as never);
+  map.addSource(SPEC_SOURCE, { type: 'vector', tiles: [`${location.origin}/api/ga-road-specs/{z}/{x}/{y}?v=${SPEC_TILE_VERSION}`], minzoom: SPEC_TILE_ZOOM, maxzoom: SPEC_TILE_ZOOM, attribution: 'Road widths: FHWA HPMS (GDOT) · markings per MUTCD 11th Ed.' } as never);
   const before = map.getLayer('ga-traffic-flow-line') ? 'ga-traffic-flow-line' : undefined;
   let added = 0;
   for (const s of specLayerSpecs()) {
@@ -48,7 +50,7 @@ export function addRoadSpecLayers(map: MapLibreMap, popup?: (lngLat: unknown, ht
       id: s.id, type: 'line', source: SPEC_SOURCE, 'source-layer': SPEC_LAYER, minzoom: SPEC_MIN_ZOOM, filter: s.filter as never,
       layout: { 'line-join': 'round', 'line-cap': isAsphalt ? 'round' : 'butt' },
       paint: {
-        'line-color': (isAsphalt ? ['match', ['get', 'class'], 'service', ROAD_ASPHALT_COLOR.service, ROAD_ASPHALT_COLOR.minor] : s.color) as never,
+        'line-color': (isAsphalt ? ['match', ['get', 'class'], ...SPEC_CLASSES.flatMap((c) => [c, ROAD_ASPHALT_COLOR[c]]), ROAD_ASPHALT_COLOR.minor] : s.color) as never,
         'line-opacity': isAsphalt ? 0.95 : 0.9,
         'line-width': s.width as never,
         ...(s.gap ? { 'line-gap-width': s.gap as never } : {}),
@@ -59,8 +61,8 @@ export function addRoadSpecLayers(map: MapLibreMap, popup?: (lngLat: unknown, ht
     added++;
   }
   const saved = new Map<string, unknown>();
-  for (const id of OLD_ROAD_LAYERS) if (map.getLayer(id)) { const f = map.getFilter(id); saved.set(id, f); map.setFilter(id, ['all', f ?? ['all'], sideHidden] as never); }
-  const oldMarks = map.getLayersOrder().filter((id) => id.startsWith(`${MARKING_LAYER_PREFIX}minor-`));
+  for (const id of OLD_ROAD_LAYERS) if (map.getLayer(id)) { const f = map.getFilter(id); saved.set(id, f); map.setFilter(id, ['all', f ?? ['all'], specHidden] as never); }
+  const oldMarks = map.getLayersOrder().filter((id) => id.startsWith(MARKING_LAYER_PREFIX));
   for (const id of oldMarks) map.setLayoutProperty(id, 'visibility', 'none');
   let errors = 0;
   const onError = (e: { sourceId?: string }) => {
@@ -79,7 +81,7 @@ const SRC_LABEL: Record<string, string> = {
   'hpms-sample': 'FHWA HPMS {year} sample-panel section',
   'hpms-inventory': 'FHWA HPMS {year} inventory (GDOT-reported; lane width coded to the nearest foot, not a sample-panel measurement)',
   'hpms-lanes': 'FHWA HPMS {year} lane count; lane width not reported for this section, so the street-type lane width is used',
-  estimate: 'Estimate — no HPMS section matched this street',
+  estimate: 'Estimate from the street-type lane table — no FHWA HPMS section matched this road',
 };
 export function specPopupHtml(p: Record<string, unknown>): string {
   const paint = [Number(p.centre) > 0 && 'centre line', Number(p.edge) > 0 && 'edge lines', Number(p.lane_lines) > 0 && 'lane lines'].filter(Boolean).join(', ') || 'none warranted';
