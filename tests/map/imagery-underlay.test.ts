@@ -45,7 +45,7 @@ test('imagery underlay is a no-op on basemaps without the satellite layer', () =
 });
 
 test('underlay is the FIRST style source so its tiles enter MapLibre\'s FIFO image queue before the zoom 20-21 photo tiles', async () => {
-  const { withImageryUnderlay } = await import('../../lib/map/ground-fallback');
+  const { withImageryUnderlay, PHOTO_COVER_LAYER } = await import('../../lib/map/ground-fallback');
   const style = {
     version: 8,
     sources: { sat: { type: 'raster', tiles: ['https://example.test/{z}/{y}/{x}'], tileSize: 256, maxzoom: 21 }, 'terrain-dem': { type: 'raster-dem' } },
@@ -53,7 +53,7 @@ test('underlay is the FIRST style source so its tiles enter MapLibre\'s FIFO ima
   };
   const out = withImageryUnderlay(style, true);
   assert.equal(Object.keys(out.sources)[0], `${IMAGERY_UNDERLAY_LAYER}-src`);
-  assert.deepEqual(out.layers.map((l) => l.id), ['bg', IMAGERY_UNDERLAY_LAYER, 'sat'], 'underlay sits directly under the sharp layer');
+  assert.deepEqual(out.layers.map((l) => l.id), ['bg', IMAGERY_UNDERLAY_LAYER, 'sat', PHOTO_COVER_LAYER], 'underlay sits directly under the sharp layer; the photo cover right above it');
   const u = (out.sources as Record<string, { tiles?: string[]; maxzoom?: number }>)[`${IMAGERY_UNDERLAY_LAYER}-src`];
   assert.deepEqual(u.tiles, style.sources.sat.tiles);
   assert.equal(u.maxzoom, IMAGERY_UNDERLAY_MAXZOOM.touch);

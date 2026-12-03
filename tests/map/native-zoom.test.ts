@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capSpec, pitchedCap, bottomStretch, foregroundScale, esriNativeTileZoom, mapZoomForGroundRes, nativeZoomCap, tileXY, installNativeZoomCap, ESRI_TILEMAP } from '../../lib/map/native-zoom';
+import { capSpec, pitchedCap, bottomStretch, foregroundScale, esriNativeTileZoom, mapZoomForGroundRes, nativeZoomCap, tileXY, installNativeZoomCap, ESRI_TILEMAP, zoomForViewWidth } from '../../lib/map/native-zoom';
+import { PHOTO_COVER_LAYER, withImageryUnderlay, withPhotoCover } from '../../lib/map/ground-fallback';
+import { readFileSync } from 'node:fs';
 
 const tilemapFetcher = (maxZ: number) =>
   (async (url: string) => {
@@ -37,9 +39,12 @@ test('caps put one photo pixel on one CSS pixel; vector basemaps are uncapped', 
 test('installNativeZoomCap sets maxZoom from the probe and re-caps on basemap change', async () => {
   let max = 22;
   const handlers: Record<string, () => void> = {};
-  const container = { dataset: {} as Record<string, string> };
+  const container = { dataset: {} as Record<string, string>, clientWidth: 390 };
+  let cover: unknown = null;
   const map = {
     getCenter: () => ({ lng: -83.81, lat: 34.87 }),
+    getLayer: (id: string) => (id === PHOTO_COVER_LAYER ? {} : undefined),
+    setPaintProperty: (_id: string, _k: string, v: unknown) => { cover = v; },
     setMaxZoom: (z: number) => { max = z; },
     getContainer: () => container,
     on: (e: string, f: () => void) => { handlers[e] = f; },
@@ -48,11 +53,16 @@ test('installNativeZoomCap sets maxZoom from the probe and re-caps on basemap ch
   let basemap = 'satellite';
   const cap = installNativeZoomCap(map as never, () => basemap, { fetcher: tilemapFetcher(19) });
   await cap.refresh();
-  assert.equal(max, 18);
+  const tenM = zoomForViewWidth(34.87, 390)!;
+  assert.ok(Math.abs(tenM - 21.2) < 0.1, `10 m across 390 px at 34.87° = z${tenM}`);
+  assert.equal(max, tenM, 'zoom reaches 10 m across the screen');
+  assert.equal(JSON.parse(container.dataset.zoomCap).cap, 18, 'photo detail still ends at z18');
+  assert.deepEqual(cover, ['interpolate', ['linear'], ['zoom'], 18, 0, 18.5, 1], 'photo fades out past its detail');
   assert.equal(JSON.parse(container.dataset.zoomCap).probed, true);
   basemap = 'dark';
   await cap.refresh();
-  assert.equal(max, 22);
+  assert.equal(max, tenM);
+  assert.equal(cover, 0, 'vector basemap: nothing to hide');
   cap.dispose();
 });
 
@@ -76,4 +86,14 @@ test('pitchedCap: flat views keep the flat cap; pitched views drop until the nea
   assert.ok(Math.abs(p60.stretch - bottomStretch(spec, p60.cap, 1.563, 34.87)) < 1e-12);
   // rounding to the next coarser tile at z+1 < 18.5 must be modelled, not ignored
   assert.ok(bottomStretch(spec, 17.4, 1.563, 34.87) > 1.9);
+});
+
+test('photo cover sits right above the last photo layer, below everything drawn', () => {
+  const style = { sources: {}, layers: [{ id: 'bg', type: 'background' }, { id: 'sat', type: 'raster' }, { id: 'naip', type: 'raster' }, { id: 'roads', type: 'line' }] };
+  const out = withPhotoCover(style) as typeof style;
+  assert.deepEqual(out.layers.map((l) => l.id), ['bg', 'sat', 'naip', PHOTO_COVER_LAYER, 'roads']);
+  assert.equal(withPhotoCover(out), out, 'added once');
+  const sat = { sources: { sat: { type: 'raster', tiles: ['https://x/{z}/{y}/{x}'] } }, layers: [{ id: 'sat', type: 'raster' }] };
+  assert.deepEqual((withImageryUnderlay(sat, true) as typeof style).layers.map((l) => l.id), ['ga-sat-underlay', 'sat', PHOTO_COVER_LAYER], 'every basemap style (built by withImageryUnderlay) gets the cover');
+  assert.equal(readFileSync('components/GodsEyeMap.tsx', 'utf8').split('withImageryUnderlay(').length - 1, 3);
 });

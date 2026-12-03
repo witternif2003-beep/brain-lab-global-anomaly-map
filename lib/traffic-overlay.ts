@@ -2,7 +2,7 @@ import type { Map as MapLibreMap, Popup } from 'maplibre-gl';
 import { reportGaFeed } from './ga-live-status';
 import { cappedPixelRatio, isTouchDevice, overlayContextAttributes, qualityTouch } from './map/touch-gpu-budget';
 import { MAX_AGENTS_DESKTOP, MAX_AGENTS_TOUCH, MAX_AGENTS_TOUCH_SAFE, MAX_FLOW_EDGES, SLOW_MS, carStatus, haversineM, msToMph, SIM_LANES, TrafficSim, type CarAgent, type LineFlow, type LineWay, type LngLat } from './traffic-sim';
-import { LOCAL_CLASSES, LOCAL_SIM_MIN_ZOOM, coverGrid, localWays, mostlyCovered } from './traffic-local';
+import { LOCAL_CLASSES, LOCAL_SIM_MIN_ZOOM, asphaltWays, coverGrid, localWays, mostlyCovered } from './traffic-local';
 import { FLOW_COLORS, FLOW_SOURCE_LAYER, TOMTOM_FLOW_DOCS_URL, flowBand } from './ga-traffic-flow/flow';
 import { FLOW_LINE_OPACITY, FLOW_LINE_WIDTH, GA_TRAFFIC_FLOW_LAYER, GA_TRAFFIC_FLOW_SOURCE, enableSegmentReadout } from './ga-traffic-flow-layer';
 import { BRIDGE_LAYER_M, bridgeLine, bridgeWays, buildBridgeIndex, deckProfile, flowStripePolygons, groundRuns, levelSharedDecks, mergeBridgeWays, osmDeckPolygons, parapetPolygons, profiledBridgeIndex, type BridgeIndex, type BridgedLine, type DeckFeature } from './traffic-bridges';
@@ -134,10 +134,11 @@ function localRoadLines(map: MapLibreMap): { coords: LngLat[]; cls: string; onew
 }
 
 /** Motorway/trunk polylines currently loaded from the OpenFreeMap road tiles, de-duplicated across tiles. */
-function motorwayLines(map: MapLibreMap): LngLat[][] {
+/** OSM road lines in view with the attributes the asphalt is drawn from (class, one-way, ramp). */
+function motorwayLines(map: MapLibreMap): { coords: LngLat[]; cls: string; oneway?: number; ramp: boolean }[] {
   if (!map.getSource(ROAD_SOURCE)) return [];
   const seen = new Set<string>();
-  const out: LngLat[][] = [];
+  const out: { coords: LngLat[]; cls: string; oneway?: number; ramp: boolean }[] = [];
   const feats = map.querySourceFeatures(ROAD_SOURCE, { sourceLayer: 'transportation', filter: ['in', ['get', 'class'], ['literal', ROAD_CLASSES]] as never });
   for (const f of feats) {
     const g = f.geometry;
@@ -146,7 +147,8 @@ function motorwayLines(map: MapLibreMap): LngLat[][] {
       const key = p.map((c) => `${c[0].toFixed(5)},${c[1].toFixed(5)}`).join(';');
       if (p.length < 2 || seen.has(key)) continue;
       seen.add(key);
-      out.push(p as LngLat[]);
+      const pr = f.properties ?? {};
+      out.push({ coords: p as LngLat[], cls: String(pr.class ?? 'minor'), oneway: Number(pr.oneway ?? 0), ramp: Number(pr.ramp ?? 0) === 1 });
     }
   }
   return out;
@@ -286,6 +288,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       return [...osmDeckPolygons(p.line, w, ROAD_ASPHALT_COLOR[p.cls] ?? ROAD_ASPHALT_COLOR.minor, terrainAt), ...parapetPolygons(p.line, w, terrainAt)];
     });
     let lifted: BridgedLine[];
+    let fallbackWays: (LineWay | undefined)[] = [];
     let tt = ttAll;
     if (onFlow) {
       const all = drawFlow(ttAll);
@@ -293,7 +296,9 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
       lifted = keep.map((i) => all[i]);
       tt = { lines: keep.map((i) => ttAll.lines[i]), flows: keep.map((i) => ttAll.flows[i]), keys: keep.map((i) => ttAll.keys[i]) };
     } else {
-      lifted = levelSharedDecks(motorwayLines(map).map((l) => bridgeLine(bridges, l, terrainAt)));
+      const mw = motorwayLines(map).flatMap((r) => asphaltWays(r.cls, r.oneway, r.ramp).map(({ dir, way }) => ({ coords: dir > 0 ? r.coords : [...r.coords].reverse(), way })));
+      lifted = levelSharedDecks(mw.map((m) => bridgeLine(bridges, m.coords, terrainAt)));
+      fallbackWays = mw.map((m) => m.way);
       setBridgeDecks(map, osmDecks);
       flowStripeCount = 0;
     }
@@ -316,7 +321,7 @@ export async function addGaTrafficSim(map: MapLibreMap): Promise<void> {
     };
     (window as unknown as { __gaBridges?: typeof bridgeDiag }).__gaBridges = bridgeDiag;
     console.info('[ga-bridges]', JSON.stringify(bridgeDiag));
-    const ways: (LineWay | undefined)[] = lines.map(() => undefined);
+    const ways: (LineWay | undefined)[] = lines.map((_, i) => (onFlow || fallbackWays.length !== lines.length ? undefined : fallbackWays[i]));
     const keysAll: string[] = onFlow ? [...tt.keys] : lines.map(lineKey);
     const flowsAll: (LineFlow | undefined)[] = onFlow ? [...tt.flows] : [];
     let localLines = 0;

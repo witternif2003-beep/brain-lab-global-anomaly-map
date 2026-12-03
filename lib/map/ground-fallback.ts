@@ -60,7 +60,12 @@ interface StyleLike { sources?: Record<string, RasterSpec & Record<string, unkno
  * queue (16 parallel, 8 while moving) and enqueues sources in style order, so an underlay added after `sat` waited behind dozens
  * of zoom 20–21 photo tiles and never arrived after a fast pan. First in the style, its ~10 tiles per view go out first.
  */
+/** Every God's Eye basemap style goes through here: the coarse underlay first in the style, and the photo cover above the photo. */
 export function withImageryUnderlay<T>(style: T, touch: boolean, base = 'sat'): T {
+  return withPhotoCover(underlayFirst(style, touch, base));
+}
+
+function underlayFirst<T>(style: T, touch: boolean, base: string): T {
   const s = style as unknown as StyleLike;
   if (typeof style !== 'object' || style === null || !s.sources || !s.layers) return style;
   const src = s.sources[base];
@@ -76,4 +81,29 @@ export function withImageryUnderlay<T>(style: T, touch: boolean, base = 'sat'): 
   const layers = [...s.layers];
   layers.splice(at, 0, { id: IMAGERY_UNDERLAY_LAYER, type: 'raster', source: id, minzoom: GROUND_FALLBACK_ZOOMS[0], paint });
   return { ...s, sources: { [id]: underlaySrc, ...s.sources }, layers } as unknown as T;
+}
+
+/**
+ * Photo cover: a background layer drawn right above the basemap photo layers, transparent until the zoom passes the photo's real
+ * detail (lib/map/native-zoom.ts sets its opacity ramp per view). Past that zoom the photo is never shown enlarged: the cover hides
+ * it and only the drawn roads, markings, vehicles and buildings above it show.
+ */
+export const PHOTO_COVER_LAYER = 'ga-photo-cover';
+/** Zoom levels over which the photo fades out once the view passes its real detail. */
+export const PHOTO_COVER_FADE_ZOOMS = 0.5;
+
+export function withPhotoCover<T>(style: T): T {
+  const s = style as unknown as StyleLike;
+  if (typeof style !== 'object' || style === null || !s.layers || s.layers.some((l) => l.id === PHOTO_COVER_LAYER)) return style;
+  let last = -1;
+  s.layers.forEach((l, i) => { if (l.type === 'raster') last = i; });
+  if (last < 0) return style;
+  const layers = [...s.layers];
+  layers.splice(last + 1, 0, { id: PHOTO_COVER_LAYER, type: 'background', paint: { 'background-color': GROUND_FALLBACK_COLOR, 'background-opacity': 0 } });
+  return { ...s, layers } as unknown as T;
+}
+
+/** Opacity ramp for the cover: 0 up to `photoCap`, 1 from `photoCap` + PHOTO_COVER_FADE_ZOOMS; always 0 when there is no cap (vector basemap). */
+export function photoCoverOpacity(photoCap: number | null): unknown {
+  return photoCap === null ? 0 : ['interpolate', ['linear'], ['zoom'], photoCap, 0, photoCap + PHOTO_COVER_FADE_ZOOMS, 1];
 }

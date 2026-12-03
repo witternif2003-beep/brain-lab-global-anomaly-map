@@ -1,4 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { PHOTO_COVER_LAYER, photoCoverOpacity } from './ground-fallback';
 
 /**
  * Caps the map zoom at the deepest zoom where the basemap still has real photo pixels, so imagery is never enlarged past one
@@ -53,6 +54,16 @@ export async function esriNativeTileZoom(lon: number, lat: number, fetcher: type
   const coarse = await deepestTile(lon, lat, ESRI_COARSE_PROBE_ZOOMS, fetcher);
   if (!fine.anyOk && !coarse.anyOk) return null;
   return coarse.deepest ?? 0;
+}
+
+/** Closest view the user can zoom to: this many metres across the map's width. */
+export const CLOSEST_VIEW_M = 10;
+/** MapLibre's hard zoom ceiling. */
+export const MAPLIBRE_MAX_ZOOM = 24;
+
+/** Map zoom at which a `widthPx` CSS-pixel-wide map shows `metres` across at latitude `lat` (null for a zero-size map). */
+export function zoomForViewWidth(lat: number, widthPx: number, metres = CLOSEST_VIEW_M): number | null {
+  return widthPx > 0 ? mapZoomForGroundRes(lat, metres / widthPx) : null;
 }
 
 /** Map zoom at which one ground-resolution pixel equals one CSS pixel. */
@@ -136,7 +147,7 @@ export function foregroundScale(map: Pick<MapLibreMap, 'unproject' | 'getContain
   }
 }
 
-export interface ZoomCapState { basemap: string; esriTileZoom: number; probed: boolean; cap: number | null; foregroundScale: number; nearestRowStretch: number | null }
+export interface ZoomCapState { basemap: string; esriTileZoom: number; probed: boolean; cap: number | null; maxZoom: number; foregroundScale: number; nearestRowStretch: number | null }
 
 /** Re-caps maxZoom on every moveend (including pitch changes) and basemap change; MapLibre zooms out itself when the current zoom is above the new cap. */
 export function installNativeZoomCap(
@@ -157,8 +168,15 @@ export function installNativeZoomCap(
     const fg = spec === null ? 1 : foregroundScale(map);
     const fit = spec === null ? null : pitchedCap(spec, fg, lat);
     const cap = fit?.cap ?? null;
-    map.setMaxZoom(cap === null ? uncapped : Math.min(uncapped, cap));
-    const state: ZoomCapState = { basemap, esriTileZoom, probed, cap, foregroundScale: fg, nearestRowStretch: fit?.stretch ?? null };
+    // Zoom reaches CLOSEST_VIEW_M across the screen; past the photo's real detail (`cap`) the photo cover hides the photo instead
+    // of letting it be enlarged, so only drawn roads, vehicles and buildings show.
+    let width = 0;
+    try { width = map.getContainer().clientWidth ?? 0; } catch {}
+    const closest = zoomForViewWidth(lat, width);
+    const maxZoom = Math.min(MAPLIBRE_MAX_ZOOM, closest ?? uncapped);
+    map.setMaxZoom(maxZoom);
+    try { if (map.getLayer?.(PHOTO_COVER_LAYER)) map.setPaintProperty(PHOTO_COVER_LAYER, 'background-opacity', photoCoverOpacity(cap) as never); } catch {}
+    const state: ZoomCapState = { basemap, esriTileZoom, probed, cap, maxZoom, foregroundScale: fg, nearestRowStretch: fit?.stretch ?? null };
     try { map.getContainer().dataset.zoomCap = JSON.stringify(state); } catch {}
     opts.onChange?.(state);
   };

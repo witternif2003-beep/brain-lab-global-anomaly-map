@@ -174,6 +174,33 @@ export const MOBIL = { p: 0.2, bSafe: 4, aThr: 0.2, keepRight: 0.1 };
 /** Hard floor on bumper-to-bumper gap: the sim never lets two vehicles in a lane come closer than this. */
 export const MIN_GAP_M = 0.5;
 const SUBSTEP_S = 0.1;
+/** Least clearance kept between the footprints of any two vehicles (crossings, merges, overlapping map lines, curves). */
+export const CLEARANCE_M = 0.1;
+/** Footprints this far apart vertically (a bridge over a road) never touch. */
+export const LEVEL_SEP_M = 4.5;
+/** Grid cell for the touch test: above the longest vehicle (a 22.6 m rig), so a 3 × 3 neighbourhood finds every contact. */
+const TOUCH_CELL_M = 24;
+/** Half the diagonal of the largest vehicle footprint (plus clearance): no two vehicles further apart than twice this can touch. */
+const MAX_HALF_DIAG_M = Math.max(...Object.values(VEHICLE_DIMS_M).map((d) => Math.hypot(d.length, d.width) / 2)) + CLEARANCE_M;
+/** Spacing of the line samples used to find conflict zones. */
+const ZONE_STEP_M = 8;
+/** Curves tighter than this radius are conflict zones too: a long vehicle's corners swing into the next lane. */
+const ZONE_MIN_RADIUS_M = 300;
+
+/** A vehicle's plan footprint in local metres (east x, north y): centre, ground height, unit heading, half length / width (+ clearance). */
+export interface Footprint { x: number; y: number; z: number; ux: number; uy: number; hl: number; hw: number; r: number }
+
+/** True when two oriented rectangles overlap (separating-axis test) and they are on the same level. */
+export function footprintsTouch(a: Footprint, b: Footprint): boolean {
+  if (Math.abs(a.z - b.z) >= LEVEL_SEP_M) return false;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (dx * dx + dy * dy > (a.r + b.r) ** 2) return false;
+  const half = (f: Footprint, ax: number, ay: number) => f.hl * Math.abs(f.ux * ax + f.uy * ay) + f.hw * Math.abs(f.ux * ay - f.uy * ax);
+  for (const [ax, ay] of [[a.ux, a.uy], [-a.uy, a.ux], [b.ux, b.uy], [-b.uy, b.ux]]) {
+    if (Math.abs(dx * ax + dy * ay) >= half(a, ax, ay) + half(b, ax, ay)) return false;
+  }
+  return true;
+}
 
 export interface CarAgent {
   id: string;
@@ -224,10 +251,20 @@ export class TrafficSim {
   readonly edges: SimEdge[];
   readonly agents: CarAgent[] = [];
   private byEdge: CarAgent[][] = [];
+  /** Per edge, [start, end] distance intervals where a vehicle can touch one on another line (crossings, merges, close lines) or on a tight curve. */
+  private zones: number[][] = [];
   private readonly maxAgents: number;
+  private readonly origin: LngLat;
+  private readonly cos0: number;
+  /** Vehicles held back in the last step because moving would have touched another vehicle. */
+  held = 0;
+  /** Touching pairs neither vehicle could undo in the last step (expected 0). */
+  residualTouches = 0;
 
   constructor(lines: LngLat[][], maxAgents = MAX_AGENTS_DESKTOP, elevations?: number[][], flows?: (LineFlow | undefined)[], ways?: (LineWay | undefined)[], keys?: (string | undefined)[]) {
     this.maxAgents = maxAgents;
+    this.origin = lines.find((l) => l.length)?.[0] ?? [0, 0];
+    this.cos0 = Math.cos(rad(this.origin[1]));
     this.edges = lines
       .map((c, i) => Object.assign(buildEdge(c, i, elevations?.[i], flows?.[i], ways?.[i]), keys?.[i] ? { key: keys[i] } : {}))
       .filter((e) => e.coords.length >= 2 && e.length >= (e.flow ? MIN_FLOW_EDGE_M : MIN_EDGE_M));
@@ -277,6 +314,8 @@ export class TrafficSim {
       });
       this.byEdge[ei] = mine;
     });
+    this.zones = this.conflictZones();
+    this.dropTouching();
   }
 
   /**
@@ -308,6 +347,7 @@ export class TrafficSim {
       this.byEdge[ei] = fresh;
       this.agents.push(...fresh);
     });
+    this.dropTouching();
     return carried;
   }
 
@@ -371,6 +411,7 @@ export class TrafficSim {
   }
 
   private step(h: number): void {
+    const snap = this.snapshot();
     this.edges.forEach((e, ei) => {
       const mine = this.byEdge[ei];
       if (!mine?.length) return;
@@ -444,6 +485,152 @@ export class TrafficSim {
         }
       }
     });
+    this.guard(snap);
+  }
+
+  footprint(a: CarAgent): Footprint {
+    const e = this.edges[a.edgeIndex];
+    const p = positionAt(e, a.offsetDistance);
+    const ll = shift(p.position, p.bearing, a.lat ?? 0);
+    const k = (Math.PI / 180) * R_EARTH, b = rad(p.bearing), d = VEHICLE_DIMS_M[a.kind];
+    const hl = d.length / 2 + CLEARANCE_M / 2, hw = d.width / 2 + CLEARANCE_M / 2;
+    return { x: (ll[0] - this.origin[0]) * k * this.cos0, y: (ll[1] - this.origin[1]) * k, z: p.elevM, ux: Math.sin(b), uy: Math.cos(b), hl, hw, r: Math.hypot(hl, hw) };
+  }
+
+  private snapshot(): Float64Array {
+    const s = new Float64Array(this.agents.length * 4);
+    this.agents.forEach((a, i) => { s[i * 4] = a.offsetDistance; s[i * 4 + 1] = a.lat ?? 0; s[i * 4 + 2] = a.lane ?? 0; s[i * 4 + 3] = a.fromLane ?? a.lane ?? 0; });
+    return s;
+  }
+
+  /** Share of simulated line length inside conflict zones (the only places the cross-line touch test runs). */
+  zoneShare(): number {
+    const total = this.edges.reduce((t, e) => t + e.length, 0);
+    const inZ = this.zones.reduce((t, z) => { let m = 0; for (let i = 0; i < z.length; i += 2) m += z[i + 1] - z[i]; return t + m; }, 0);
+    return total ? inZ / total : 0;
+  }
+
+  private inZone(a: CarAgent): boolean {
+    const z = this.zones[a.edgeIndex];
+    if (!z?.length) return false;
+    for (let i = 0; i < z.length; i += 2) if (a.offsetDistance >= z[i] && a.offsetDistance <= z[i + 1]) return true;
+    return false;
+  }
+
+  /**
+   * Static geometry pass: sample every line each ZONE_STEP_M; a sample is hot when a sample of another line (or a far part of the same
+   * line) on the same level lies within reach of a vehicle there, or when the line curves tighter than ZONE_MIN_RADIUS_M. Hot samples
+   * padded by a vehicle half-diagonal become the zones. Outside them only vehicles of the same lane can meet, which MIN_GAP_M covers.
+   */
+  private conflictZones(): number[][] {
+    const k = (Math.PI / 180) * R_EARTH;
+    const xs: number[] = [], ys: number[] = [], zs: number[] = [], es: number[] = [], ds: number[] = [];
+    const halfW = this.edges.map((e) => (e.lanes * e.laneW) / 2 + Math.abs(e.latBase));
+    const hot: Uint8Array[] = [];
+    this.edges.forEach((e, ei) => {
+      const n = Math.max(2, Math.ceil(e.length / ZONE_STEP_M) + 1);
+      hot[ei] = new Uint8Array(n);
+      let prevB: number | null = null;
+      for (let i = 0; i < n; i++) {
+        const d = Math.min(e.length, i * ZONE_STEP_M), p = positionAt(e, d);
+        xs.push((p.position[0] - this.origin[0]) * k * this.cos0); ys.push((p.position[1] - this.origin[1]) * k); zs.push(p.elevM); es.push(ei); ds.push(i);
+        if (prevB !== null) {
+          const turn = Math.abs(((p.bearing - prevB + 540) % 360) - 180);
+          if (turn > 0 && ZONE_STEP_M / rad(turn) < ZONE_MIN_RADIUS_M) { hot[ei][i] = 1; hot[ei][i - 1] = 1; }
+        }
+        prevB = p.bearing;
+      }
+    });
+    const reachMax = 2 * Math.max(0, ...halfW) + 2 * MAX_HALF_DIAG_M + ZONE_STEP_M;
+    const cells = new Map<number, number[]>();
+    const key = (x: number, y: number) => Math.floor(x / reachMax) * 1_000_003 + Math.floor(y / reachMax);
+    xs.forEach((x, i) => { const c = key(x, ys[i]); const l = cells.get(c); if (l) l.push(i); else cells.set(c, [i]); });
+    for (let i = 0; i < xs.length; i++) {
+      const cx = Math.floor(xs[i] / reachMax), cy = Math.floor(ys[i] / reachMax);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const j of cells.get((cx + dx) * 1_000_003 + cy + dy) ?? []) {
+        if (j <= i || Math.abs(zs[i] - zs[j]) >= LEVEL_SEP_M) continue;
+        if (es[i] === es[j] && Math.abs(ds[i] - ds[j]) * ZONE_STEP_M <= 4 * MAX_HALF_DIAG_M) continue;
+        const reach = halfW[es[i]] + halfW[es[j]] + 2 * MAX_HALF_DIAG_M + ZONE_STEP_M;
+        if ((xs[i] - xs[j]) ** 2 + (ys[i] - ys[j]) ** 2 < reach * reach) { hot[es[i]][ds[i]] = 1; hot[es[j]][ds[j]] = 1; }
+      }
+    }
+    const pad = MAX_HALF_DIAG_M + ZONE_STEP_M;
+    return this.edges.map((e, ei) => {
+      const out: number[] = [];
+      hot[ei].forEach((h, i) => {
+        if (!h) return;
+        const a = Math.max(0, i * ZONE_STEP_M - pad), b = Math.min(e.length, i * ZONE_STEP_M + pad);
+        if (out.length && a <= out[out.length - 1]) out[out.length - 1] = b;
+        else out.push(a, b);
+      });
+      return out;
+    });
+  }
+
+  private grid(fps: Footprint[], idx?: number[]): { add: (i: number) => void; near: (i: number) => number[] } {
+    const cells = new Map<number, number[]>();
+    const cell = (f: Footprint) => [Math.floor(f.x / TOUCH_CELL_M), Math.floor(f.y / TOUCH_CELL_M)];
+    const add = (i: number) => { const [cx, cy] = cell(fps[i]); const k = cx * 1_000_003 + cy; const l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); };
+    const near = (i: number) => {
+      const [cx, cy] = cell(fps[i]), out: number[] = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const j of cells.get((cx + dx) * 1_000_003 + cy + dy) ?? []) if (j !== i) out.push(j);
+      return out;
+    };
+    if (idx) idx.forEach(add);
+    else fps.forEach((_, i) => add(i));
+    return { add, near };
+  }
+
+  /**
+   * Hard guarantee across lines (checked inside conflict zones): after a step, any vehicle whose move made it touch another vehicle is put back where it was
+   * and stopped (the later vehicle in edge order yields). The previous state touched nothing, so undoing moves always ends
+   * with no touching pair; a vehicle that was held moves again once the way is clear.
+   */
+  private guard(snap: Float64Array): void {
+    const n = this.agents.length, part: number[] = [];
+    for (let i = 0; i < n; i++) if (this.inZone(this.agents[i])) part.push(i);
+    const fps: Footprint[] = new Array(n);
+    for (const i of part) fps[i] = this.footprint(this.agents[i]);
+    const g = this.grid(fps, part);
+    const undone = new Uint8Array(n);
+    const moved = (i: number) => !undone[i] && (this.agents[i].offsetDistance !== snap[i * 4] || (this.agents[i].lat ?? 0) !== snap[i * 4 + 1]);
+    this.held = 0;
+    this.residualTouches = 0;
+    const queue = [...part];
+    while (queue.length) {
+      const i = queue.pop()!;
+      for (const j of g.near(i)) {
+        if (!footprintsTouch(fps[i], fps[j])) continue;
+        const v = moved(i) && moved(j) ? Math.max(i, j) : moved(i) ? i : moved(j) ? j : -1;
+        if (v < 0) { if (i < j) this.residualTouches++; continue; }
+        const a = this.agents[v];
+        a.offsetDistance = snap[v * 4];
+        a.lat = snap[v * 4 + 1];
+        a.lane = snap[v * 4 + 2];
+        a.fromLane = snap[v * 4 + 3];
+        a.speed = 0;
+        a.acc = 0;
+        undone[v] = 1;
+        this.held++;
+        fps[v] = this.footprint(a);
+        g.add(v);
+        queue.push(v);
+        if (v === i) break;
+      }
+    }
+  }
+
+  /** Spawns and carried-over vehicles that touch an earlier vehicle (crossing or overlapping lines) are not placed. */
+  private dropTouching(): void {
+    const fps = this.agents.map((a) => this.footprint(a)), g = this.grid(fps), drop = new Set<CarAgent>();
+    this.agents.forEach((a, i) => {
+      if (g.near(i).some((j) => j < i && !drop.has(this.agents[j]) && footprintsTouch(fps[i], fps[j]))) drop.add(a);
+    });
+    if (!drop.size) return;
+    const keep = this.agents.filter((a) => !drop.has(a));
+    this.agents.length = 0;
+    this.agents.push(...keep);
+    this.byEdge = this.byEdge.map((l) => (l ?? []).filter((a) => !drop.has(a)));
   }
 
   /** Advance every agent by `deltaMs` in ≤ 0.1 s IDM/MOBIL steps; agents wrap to the start of their line. */

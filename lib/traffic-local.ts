@@ -1,4 +1,5 @@
 import { LANES } from './road-markings';
+import { ROAD_LANES } from './ga-roads-overlay';
 import { haversineM, type LineWay, type LngLat } from './traffic-sim';
 
 /**
@@ -26,6 +27,21 @@ export function localWays(cls: string, oneway?: number): { dir: 1 | -1; way: Lin
   const lanes = Math.max(1, Math.floor(l.twoWay / 2));
   const way: LineWay = { ...base, lanes, latBase: (lanes * laneW) / 2, densityPerKm: LOCAL_DENSITY_PER_KM[cls] * lanes };
   return [{ dir: 1, way }, { dir: -1, way }];
+}
+
+/**
+ * Carriageways for an OSM motorway/trunk line sized to the asphalt drawn for it (lib/ga-roads-overlay.ts ROAD_LANES; ramps are
+ * drawn one lane wide), so every lane a vehicle can use lies inside the drawn road. Speeds and densities stay the motorway defaults.
+ */
+export function asphaltWays(cls: string, oneway?: number, ramp?: boolean): { dir: 1 | -1; way: LineWay }[] {
+  const l = ROAD_LANES[cls] ?? ROAD_LANES.minor;
+  const laneW = l.laneFt * 0.3048;
+  if (ramp) return [{ dir: oneway === -1 ? -1 : 1, way: { lanes: 1, laneW, latBase: 0 } }];
+  if (oneway === 1 || oneway === -1) return [{ dir: oneway, way: { lanes: Math.max(1, l.oneway), laneW, latBase: 0 } }];
+  // A two-way road drawn one lane wide has no room for opposing traffic side by side: simulate one direction, centred.
+  if (l.twoWay < 2) return [{ dir: 1, way: { lanes: 1, laneW, latBase: 0 } }];
+  const lanes = Math.max(1, Math.floor(l.twoWay / 2));
+  return [1, -1].map((dir) => ({ dir: dir as 1 | -1, way: { lanes, laneW, latBase: (lanes * laneW) / 2 } }));
 }
 
 const CELL_DEG = 0.0002;
